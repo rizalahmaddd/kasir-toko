@@ -101,3 +101,26 @@ it('skips onboarding for the owner', function () {
 
     expect(Category::query()->count())->toBe(0);
 });
+
+it('applies a preset with custom categories and settings via api', function () {
+    apiActingAs('superadmin');
+
+    $this->postJson('/api/v1/onboarding/apply', [
+        'store_type' => 'kafe',
+        'include_sample_products' => true,
+        'categories' => ['Kopi'],
+        'settings' => [
+            'tax_enabled' => true,
+            'tax_rate' => 10,
+            'allow_negative_stock' => true,
+            'allow_credit' => false,
+        ],
+    ])->assertOk()
+      ->assertJsonPath('data.categories_created', 1);
+
+    expect(Category::query()->pluck('name')->all())->toBe(['Kopi'])
+        ->and(\App\Models\Setting::get('pos.tax_enabled'))->toBe('1')
+        ->and(\App\Models\Setting::get('pos.tax_rate'))->toBe('10')
+        ->and(\App\Models\Setting::get('pos.allow_negative_stock'))->toBe('1')
+        ->and(\App\Models\Setting::get('pos.allow_credit'))->toBe('0');
+});

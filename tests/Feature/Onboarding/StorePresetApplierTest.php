@@ -162,3 +162,30 @@ it('marks onboarding done without creating data when skipped', function () {
         ->and($tenant->store_type)->toBeNull()
         ->and(inTenant($tenant, fn () => [Category::query()->count(), Product::query()->count(), Setting::get('pos.receipt_footer')]))->toBe([0, 0, null]);
 });
+
+it('filters categories and applies custom settings when provided', function () {
+    $tenant = pendingTenant();
+
+    $result = app(StorePresetApplier::class)->apply(
+        $tenant,
+        StoreType::Cafe,
+        includeSampleProducts: true,
+        selectedCategories: ['Kopi'],
+        customSettings: [
+            'tax_enabled' => true,
+            'tax_rate' => 12,
+            'allow_credit' => false,
+            'allow_negative_stock' => true,
+        ],
+    );
+
+    expect($result['categories_created'])->toBe(1);
+
+    inTenant($tenant, function () {
+        expect(Category::query()->pluck('name')->all())->toBe(['Kopi'])
+            ->and(Setting::get('pos.tax_enabled'))->toBe('1')
+            ->and(Setting::get('pos.tax_rate'))->toBe('12')
+            ->and(Setting::get('pos.allow_credit'))->toBe('0')
+            ->and(Setting::get('pos.allow_negative_stock'))->toBe('1');
+    });
+});

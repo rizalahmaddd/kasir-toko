@@ -43,6 +43,8 @@ class OnboardingController extends Controller
             $tenant,
             StoreType::from($request->validated('store_type')),
             $request->boolean('include_sample_products', true),
+            $request->input('categories'),
+            $request->input('settings'),
         ), 'store_type');
 
         return new StorePresetResultResource([...$result, 'tenant' => $tenant->refresh()]);

@@ -20,23 +20,69 @@ new #[Layout('layouts.app', ['heading' => 'Persiapan Toko'])] #[Title('Persiapan
 
     public bool $includeSampleProducts = true;
 
+    public array $selectedCategories = [];
+
+    public bool $taxEnabled = false;
+
+    public string $taxRate = '11';
+
+    public string $taxLabel = 'PPN';
+
+    public bool $allowCredit = true;
+
+    public bool $allowNegativeStock = false;
+
     public function mount(): void
     {
         abort_unless(Auth::user()->isSuperAdmin(), 403);
     }
 
     /**
-     * Langkah 1: pilih jenis toko, lalu lanjut ke pratinjau.
+     * Langkah 1: pilih jenis toko, lalu lanjut ke pratinjau dengan default fleksibel.
      */
     public function choose(string $type): void
     {
         $this->storeType = StoreType::tryFrom($type)?->value;
+        if (! $this->storeType) {
+            return;
+        }
+
+        $storeTypeEnum = StoreType::from($this->storeType);
+        $this->selectedCategories = StorePresets::categories($storeTypeEnum);
         $this->includeSampleProducts = true;
+
+        $summary = StorePresets::settingsSummary($storeTypeEnum);
+        $this->taxEnabled = $summary['tax_enabled'];
+        $this->taxRate = (string) $summary['tax_rate'];
+        $this->taxLabel = $summary['tax_label'];
+        $this->allowCredit = $summary['allow_credit'];
+        $this->allowNegativeStock = $summary['allow_negative_stock'];
+    }
+
+    public function toggleCategory(string $category): void
+    {
+        if (in_array($category, $this->selectedCategories, true)) {
+            $this->selectedCategories = array_values(array_diff($this->selectedCategories, [$category]));
+        } else {
+            $this->selectedCategories[] = $category;
+        }
+    }
+
+    public function selectAllCategories(): void
+    {
+        if ($this->storeType) {
+            $this->selectedCategories = StorePresets::categories(StoreType::from($this->storeType));
+        }
+    }
+
+    public function clearAllCategories(): void
+    {
+        $this->selectedCategories = [];
     }
 
     public function back(): void
     {
-        $this->reset('storeType');
+        $this->reset('storeType', 'selectedCategories');
     }
 
     public function apply(StorePresetApplier $applier): void
@@ -46,12 +92,30 @@ new #[Layout('layouts.app', ['heading' => 'Persiapan Toko'])] #[Title('Persiapan
         $validated = $this->validate([
             'storeType' => ['required', Rule::enum(StoreType::class)],
             'includeSampleProducts' => ['boolean'],
+            'taxEnabled' => ['boolean'],
+            'taxRate' => ['nullable', 'numeric', 'min:0', 'max:100'],
+            'taxLabel' => ['nullable', 'string', 'max:20'],
+            'allowCredit' => ['boolean'],
+            'allowNegativeStock' => ['boolean'],
         ], [], ['storeType' => 'jenis toko']);
 
         $type = StoreType::from($validated['storeType']);
+        $customSettings = [
+            'tax_enabled' => $this->taxEnabled,
+            'tax_rate' => $this->taxRate,
+            'tax_label' => $this->taxLabel ?: 'PPN',
+            'allow_credit' => $this->allowCredit,
+            'allow_negative_stock' => $this->allowNegativeStock,
+        ];
 
         try {
-            $result = $applier->apply($this->tenant(), $type, $validated['includeSampleProducts']);
+            $result = $applier->apply(
+                $this->tenant(),
+                $type,
+                $validated['includeSampleProducts'],
+                $this->selectedCategories,
+                $customSettings,
+            );
         } catch (RuntimeException $e) {
             $this->addError('storeType', $e->getMessage());
 
@@ -183,13 +247,31 @@ new #[Layout('layouts.app', ['heading' => 'Persiapan Toko'])] #[Title('Persiapan
         <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-start">
             <div class="lg:col-span-7 space-y-4">
                 <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5 space-y-3">
-                    <h2 class="text-sm font-bold text-slate-100 flex items-center gap-2"><i data-lucide="tags" class="w-4 h-4 text-slate-400"></i> {{ count($categories) }} kategori</h2>
-                    <div class="flex flex-wrap gap-1.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <h2 class="text-sm font-bold text-slate-100 flex items-center gap-2">
+                            <i data-lucide="tags" class="w-4 h-4 text-emerald-400"></i> Kategori ({{ count($selectedCategories) }} dari {{ count($categories) }} dipilih)
+                        </h2>
+                        <div class="flex items-center gap-2 text-xs">
+                            <button type="button" wire:click="selectAllCategories" class="text-emerald-400 hover:underline">Pilih semua</button>
+                            <span class="text-slate-600">·</span>
+                            <button type="button" wire:click="clearAllCategories" class="text-slate-400 hover:underline">Batal semua</button>
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap gap-2">
                         @foreach ($categories as $category)
-                            <span class="inline-flex items-center px-2.5 py-1 rounded-lg border border-slate-700 bg-slate-800 text-xs text-slate-200">{{ $category }}</span>
+                            @php $active = in_array($category, $selectedCategories, true); @endphp
+                            <button type="button" wire:click="toggleCategory('{{ $category }}')"
+                                @class([
+                                    'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition cursor-pointer select-none',
+                                    'border-emerald-500/50 bg-emerald-500/10 text-emerald-300 ring-1 ring-emerald-500/20' => $active,
+                                    'border-slate-800 bg-slate-800/40 text-slate-400 hover:border-slate-700' => ! $active,
+                                ])>
+                                <i data-lucide="{{ $active ? 'check' : 'plus' }}" class="w-3.5 h-3.5"></i>
+                                <span>{{ $category }}</span>
+                            </button>
                         @endforeach
                     </div>
-                    <p class="text-[11px] text-slate-400">Kategori dengan nama yang sama tidak dibuat dua kali.</p>
+                    <p class="text-[11px] text-slate-400">Centang kategori yang ingin ditambahkan. Produk contoh hanya akan dibuat untuk kategori terpilih.</p>
                 </section>
 
                 <section class="bg-slate-900 border border-slate-800 rounded-xl p-4 sm:p-5 space-y-3">
@@ -216,42 +298,70 @@ new #[Layout('layouts.app', ['heading' => 'Persiapan Toko'])] #[Title('Persiapan
                 </section>
             </div>
 
-            {{-- Titik fokus layar ini: ringkasan perubahan pengaturan kasir yang langsung berlaku. --}}
+            {{-- Titik fokus layar ini: penyesuaian pengaturan kasir yang langsung berlaku. --}}
             <aside class="lg:col-span-5 rounded-2xl border border-slate-800 bg-gradient-to-b from-slate-900 to-slate-800 p-4 sm:p-6 shadow-xl space-y-4">
-                <h2 class="font-bold text-sm text-slate-100">Pengaturan kasir</h2>
+                <div class="flex items-center justify-between">
+                    <h2 class="font-bold text-sm text-slate-100 flex items-center gap-2">
+                        <i data-lucide="sliders-horizontal" class="w-4 h-4 text-emerald-400"></i>
+                        Pengaturan kasir
+                    </h2>
+                    <span class="text-[10px] text-emerald-400 font-semibold uppercase tracking-wider bg-emerald-500/10 px-2 py-0.5 rounded-full border border-emerald-500/20">Fleksibel</span>
+                </div>
 
-                <dl class="space-y-3 text-xs">
-                    <div class="flex items-start justify-between gap-3">
-                        <dt class="text-slate-400">Pajak</dt>
-                        <dd class="text-right font-semibold text-slate-100">
-                            {{ $settings['tax_enabled'] ? $settings['tax_label'].' '.Num::quantity($settings['tax_rate']).'%' : 'Tidak dipungut' }}
-                        </dd>
+                <div class="space-y-3 text-xs">
+                    {{-- Sakelar Pajak --}}
+                    <div class="rounded-xl border border-slate-800/80 bg-slate-900/60 p-3 space-y-2">
+                        <label class="flex items-center justify-between cursor-pointer">
+                            <span class="font-semibold text-slate-200">Pajak ({{ $taxLabel }} {{ Num::quantity((float)$taxRate) }}%)</span>
+                            <input type="checkbox" wire:model.live="taxEnabled" class="rounded border-slate-700 bg-slate-800 text-emerald-500 focus:ring-emerald-500">
+                        </label>
+                        @if ($taxEnabled)
+                            <div class="flex items-center gap-2 pt-2 border-t border-slate-800/60">
+                                <span class="text-slate-400 text-[11px]">Tarif:</span>
+                                <input type="number" wire:model.live="taxRate" min="0" max="100" class="w-16 rounded border-slate-700 bg-slate-950 px-2 py-1 text-right text-xs text-slate-100 font-bold">
+                                <span class="text-slate-400">%</span>
+                            </div>
+                        @endif
                     </div>
-                    <div class="flex items-start justify-between gap-3">
-                        <dt class="text-slate-400">Kasbon</dt>
-                        <dd class="text-right font-semibold text-slate-100">{{ $settings['allow_credit'] ? 'Diizinkan' : 'Tidak diizinkan' }}</dd>
+
+                    {{-- Sakelar Kasbon --}}
+                    <div class="rounded-xl border border-slate-800/80 bg-slate-900/60 p-3">
+                        <label class="flex items-center justify-between cursor-pointer">
+                            <div>
+                                <span class="font-semibold text-slate-200 block">Bolehkan kasbon</span>
+                                <span class="text-[11px] text-slate-400 block mt-0.5">Izinkan piutang untuk pelanggan</span>
+                            </div>
+                            <input type="checkbox" wire:model.live="allowCredit" class="rounded border-slate-700 bg-slate-800 text-emerald-500 focus:ring-emerald-500">
+                        </label>
                     </div>
-                    <div class="flex items-start justify-between gap-3">
-                        <dt class="text-slate-400">Jual saat stok habis</dt>
-                        <dd class="text-right font-semibold text-slate-100">{{ $settings['allow_negative_stock'] ? 'Boleh' : 'Tidak boleh' }}</dd>
+
+                    {{-- Sakelar Stok Minus --}}
+                    <div class="rounded-xl border border-slate-800/80 bg-slate-900/60 p-3">
+                        <label class="flex items-center justify-between cursor-pointer">
+                            <div>
+                                <span class="font-semibold text-slate-200 block">Jual saat stok habis</span>
+                                <span class="text-[11px] text-slate-400 block mt-0.5">Bolehkan transaksi saat stok 0 / minus</span>
+                            </div>
+                            <input type="checkbox" wire:model.live="allowNegativeStock" class="rounded border-slate-700 bg-slate-800 text-emerald-500 focus:ring-emerald-500">
+                        </label>
                     </div>
-                    <div class="flex items-start justify-between gap-3">
-                        <dt class="text-slate-400">Pembayaran</dt>
-                        <dd class="text-right font-semibold text-slate-100">
-                            {{ collect($settings['payment_methods'])->map(fn (string $method) => PaymentMethod::from($method)->shortLabel())->join(', ') }}
-                        </dd>
+
+                    {{-- Ringkasan Pembayaran & Nominal Cepat --}}
+                    <div class="pt-2 border-t border-slate-800/80 space-y-2 text-slate-400">
+                        <div class="flex items-start justify-between gap-3">
+                            <span>Pembayaran</span>
+                            <span class="text-right text-slate-200 font-medium">
+                                {{ collect($settings['payment_methods'])->map(fn (string $method) => PaymentMethod::from($method)->shortLabel())->join(', ') }}
+                            </span>
+                        </div>
+                        <div class="flex items-start justify-between gap-3">
+                            <span>Nominal cepat</span>
+                            <span class="text-right font-mono text-slate-200">
+                                {{ collect($settings['quick_cash'])->map(fn (int $amount) => Num::quantity($amount))->join(' · ') }}
+                            </span>
+                        </div>
                     </div>
-                    <div class="flex items-start justify-between gap-3">
-                        <dt class="text-slate-400">Nominal cepat</dt>
-                        <dd class="text-right font-mono text-slate-100">
-                            {{ collect($settings['quick_cash'])->map(fn (int $amount) => Num::quantity($amount))->join(' · ') }}
-                        </dd>
-                    </div>
-                    <div class="space-y-1">
-                        <dt class="text-slate-400">Catatan kaki struk</dt>
-                        <dd class="text-slate-200 leading-relaxed">{{ $settings['receipt_footer'] }}</dd>
-                    </div>
-                </dl>
+                </div>
 
                 <x-input-error :messages="$errors->get('storeType')" />
 
