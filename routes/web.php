@@ -30,6 +30,13 @@ Route::get('api/openapi.json', OpenApiDocumentController::class)
 Route::view('profile', 'profile')
     ->middleware(['auth'])
     ->name('profile');
+// Halaman Legal & Kepatuhan Google Play Store (Publik, tanpa auth)
+Route::view('privacy-policy', 'legal.privacy')->name('legal.privacy');
+Route::view('kebijakan-privasi', 'legal.privacy');
+Route::view('terms-of-service', 'legal.terms')->name('legal.terms');
+Route::view('ketentuan-layanan', 'legal.terms');
+Route::view('delete-account', 'legal.delete_account')->name('legal.delete-account');
+Route::view('hapus-akun', 'legal.delete_account');
 
 require __DIR__.'/auth.php';
 require __DIR__.'/pos.php';

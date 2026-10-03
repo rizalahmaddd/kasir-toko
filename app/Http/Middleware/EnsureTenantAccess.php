@@ -29,7 +29,7 @@ class EnsureTenantAccess
      */
     private const ALWAYS_ALLOWED = ['subscription.inactive', 'profile', 'verification.*', 'password.confirm', 'branding.logo', '*livewire.*'];
 
-    private const API_ALLOWED = ['api.v1.auth.me', 'api.v1.auth.logout', 'api.v1.auth.logout-all'];
+    private const API_ALLOWED = ['api.v1.auth.me', 'api.v1.auth.logout', 'api.v1.auth.logout-all', 'api.v1.auth.account.delete'];
 
     public function handle(Request $request, Closure $next, string $guard = 'web'): Response
     {

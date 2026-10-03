@@ -160,10 +160,35 @@ new #[Layout('layouts.guest')] class extends Component
         </form>
     @endif
 
+        @if (app(\App\Services\SocialAuthService::class)->googleConfigured())
+        <div class="relative my-6">
+            <div class="absolute inset-0 flex items-center"><div class="w-full border-t border-slate-200 dark:border-slate-800"></div></div>
+            <div class="relative flex justify-center text-xs uppercase"><span class="bg-white dark:bg-slate-900 px-3 text-slate-400 font-medium">atau daftar dengan</span></div>
+        </div>
+
+        <a href="{{ route('auth.google') }}" class="w-full min-h-[44px] flex items-center justify-center gap-2.5 py-2.5 px-4 rounded-xl border border-slate-300 dark:border-slate-800 bg-white dark:bg-slate-900 text-slate-700 dark:text-slate-200 font-semibold text-sm hover:bg-slate-50 dark:hover:bg-slate-800/80 transition-all shadow-xs">
+            <svg class="w-4 h-4 shrink-0" viewBox="0 0 24 24">
+                <path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.7l3.1-3.1C17.3 1.8 14.8 1 12 1 7.5 1 3.7 3.6 1.9 7.4l3.7 2.9C6.5 7.4 9 5 12 5z"/>
+                <path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.7l3.7 2.9c2.2-2 3.7-5 3.7-8.8z"/>
+                <path fill="#FBBC05" d="M5.6 14.7c-.2-.7-.4-1.5-.4-2.3 0-.8.2-1.6.4-2.3L1.9 7.2C.7 9.6 0 12.3 0 15.2s.7 5.6 1.9 8l3.7-2.9z"/>
+                <path fill="#34A853" d="M12 23.5c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3 0-5.5-2-6.4-4.8L1.9 16.9C3.7 20.7 7.5 23.5 12 23.5z"/>
+            </svg>
+            <span>Daftar dengan Google</span>
+        </a>
+    @endif
+
     <p class="mt-6 text-center text-xs text-slate-500 dark:text-slate-400">
         Sudah punya akun?
         <a href="{{ route('login') }}" wire:navigate class="font-semibold text-emerald-600 dark:text-emerald-400 hover:underline">Masuk</a>
     </p>
+
+    <p class="mt-4 text-center text-[11px] text-slate-400 dark:text-slate-500">
+        Dengan mendaftar, Anda menyetujui
+        <a href="{{ route('legal.terms') }}" target="_blank" class="underline hover:text-slate-600 dark:hover:text-slate-300">Ketentuan Layanan</a>
+        &amp;
+        <a href="{{ route('legal.privacy') }}" target="_blank" class="underline hover:text-slate-600 dark:hover:text-slate-300">Kebijakan Privasi</a>.
+    </p>
+
 </div>
 
 @assets

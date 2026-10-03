@@ -18,7 +18,7 @@ use Illuminate\Validation\Rule;
 use Laravel\Sanctum\HasApiTokens;
 use Spatie\Permission\Traits\HasRoles;
 
-#[Fillable(['name', 'username', 'email', 'phone', 'password'])]
+#[Fillable(['name', 'username', 'email', 'phone', 'password', 'google_id', 'apple_id', 'avatar'])]
 #[Hidden(['password', 'remember_token', 'display_key'])]
 class User extends Authenticatable
 {

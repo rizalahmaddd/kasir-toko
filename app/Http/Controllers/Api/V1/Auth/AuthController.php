@@ -11,6 +11,7 @@ use App\Http\Resources\V1\Auth\CurrentUserResource;
 use App\Http\Resources\V1\Auth\OtpChallengeResource;
 use App\Http\Resources\V1\Auth\TokenResource;
 use App\Models\User;
+use App\Services\SocialAuthService;
 use App\Services\TenantProvisioner;
 use App\Services\WhatsAppOtpService;
 use App\Support\CurrentTenant;
@@ -157,6 +158,65 @@ class AuthController extends Controller
     public function logoutAll(Request $request): Response
     {
         $request->user()->tokens()->delete();
+
+        return response()->noContent();
+    }
+
+    /**
+     * Konfigurasi autentikasi (Google, Apple) yang aktif di backend.
+     */
+    public function config(SocialAuthService $socialAuth): JsonResponse
+    {
+        return response()->json([
+            'data' => $socialAuth->authConfig(),
+        ]);
+    }
+
+    /**
+     * Login atau register dengan Google ID Token.
+     */
+    public function google(Request $request, SocialAuthService $socialAuth): TokenResource
+    {
+        $request->validate([
+            'id_token' => ['required', 'string'],
+            'shop_name' => ['nullable', 'string', 'max:100'],
+            'device_name' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        $payload = $socialAuth->verifyGoogleToken($request->string('id_token'));
+        $user = $socialAuth->findOrCreateUser('google', $payload, $request->string('shop_name')->trim()->value());
+
+        return $this->issueToken($user, $request->string('device_name', 'Google Client'));
+    }
+
+    /**
+     * Login atau register dengan Apple Identity Token.
+     */
+    public function apple(Request $request, SocialAuthService $socialAuth): TokenResource
+    {
+        $request->validate([
+            'identity_token' => ['required', 'string'],
+            'name' => ['nullable', 'string', 'max:100'],
+            'shop_name' => ['nullable', 'string', 'max:100'],
+            'device_name' => ['nullable', 'string', 'max:100'],
+        ]);
+
+        $payload = $socialAuth->verifyAppleToken($request->string('identity_token'));
+        if ($request->filled('name')) {
+            $payload['name'] = $request->string('name')->trim()->value();
+        }
+        $user = $socialAuth->findOrCreateUser('apple', $payload, $request->string('shop_name')->trim()->value());
+
+        return $this->issueToken($user, $request->string('device_name', 'Apple Client'));
+    }
+
+    /**
+     * Hapus akun pengguna (Apple App Store Guideline 5.1.1(v)).
+     */
+    public function deleteAccount(Request $request, SocialAuthService $socialAuth): Response
+    {
+        $user = $request->user();
+        $socialAuth->deleteAccount($user);
 
         return response()->noContent();
     }
