@@ -46,7 +46,7 @@ Aplikasi ini **multi-tenant (SaaS)**: banyak toko memakai satu instalasi dan sat
 | Tenant / toko | Satu pelanggan layanan (tabel `tenants`). Semua data bisnis menempel ke toko lewat kolom `tenant_id`. |
 | Pemilik toko | Akun berperan `superadmin` di tokonya: semua menu toko, sakelar fitur, ekspor data. Peran ini tidak berlaku di toko lain. |
 | Admin platform | Akun tanpa toko (`users.tenant_id` kosong, `is_platform_admin`). Hanya bisa membuka [panel Platform](#panel-platform). |
-| Paket | `trial`, `basic`, `pro` di `config/saas.php`, beserta batas jumlah pengguna dan produk (`null` = tanpa batas). |
+| Paket | Bawaan `trial`, `basic`, `pro` (nilai awal di `config/saas.php`), diatur dari Platform → Pengaturan Layanan beserta harga dan batas jumlah pengguna/produk (kosong = tanpa batas). |
 
 Username, email, dan nomor HP unik di seluruh layanan, jadi login tidak perlu kode toko. Kode/nama yang dipakai di dalam toko (SKU, barcode, kode pelanggan, nama kategori, nama peran, nomor transaksi & shift) cukup unik per toko, dan penomoran dokumen (`TRX-2026-0001`) berjalan sendiri-sendiri di tiap toko.
 
@@ -56,7 +56,7 @@ Username, email, dan nomor HP unik di seluruh layanan, jadi login tidak perlu ko
 2. **Masa aktif** dihitung dari `trial_ends_at` untuk paket `trial` dan `subscription_ends_at` untuk paket berbayar; kosong berarti tanpa batas.
 3. **Toko diblokir** kalau dinonaktifkan admin platform atau masa aktifnya habis:
    - web: semua halaman dialihkan ke `/langganan`, aksi Livewire di halaman yang masih terbuka ditolak `402`;
-   - API: `402` dengan `reason` (`tenant_suspended`, `trial_expired`, `subscription_expired`); `auth/me` dan logout tetap bisa dipakai supaya aplikasi bisa menampilkan statusnya.
+   - API: `402` dengan `reason` (`tenant_suspended`, `trial_expired`, `subscription_expired`) dan `renewal` (kontak admin, cara bayar, harga paket dari Pengaturan Layanan); `auth/me` dan logout tetap bisa dipakai supaya aplikasi bisa menampilkan statusnya, dan `tenant.renewal` di `auth/me` terisi selama toko terblokir.
    Data toko tidak dihapus; begitu diaktifkan atau diperpanjang, toko langsung bisa dipakai lagi.
 4. **Batas paket** dicek saat menambah produk dan pengguna baru; data yang sudah ada tidak disentuh saat toko turun paket.
 
@@ -82,13 +82,15 @@ Admin platform langsung masuk ke `/platform`. Pembayaran langganan belum otomati
 
 | Menu | Isi |
 |---|---|
-| Dashboard (`/platform`) | Jumlah toko aktif, uji coba, habis, dan nonaktif; masa aktif yang habis dalam 7 hari; sebaran paket dan jenis toko; toko paling aktif; pendapatan langganan yang dicatat. |
-| Toko Pelanggan (`/platform/toko`) | Daftar toko, edit paket/masa aktif/status, tombol +30 hari. Nama toko membuka **Detail Toko**: pemilik, pemakaian vs batas paket, omzet, pengguna, riwayat langganan, perpanjang (7 hari–1 tahun), ubah paket, nonaktifkan/aktifkan, reset password pemilik. |
-| Admin Platform (`/platform/admin`) | Tambah/edit akun admin platform dan cabut aksesnya. Akun tidak dihapus supaya jejak audit tetap utuh. |
-| Pengaturan Layanan (`/platform/pengaturan`) | Buka/tutup pendaftaran toko baru (web dan API) dan lama uji coba. |
+| Dashboard (`/platform`) | Jumlah toko aktif, uji coba, habis, dan nonaktif; masa aktif yang habis dalam 7 hari; sebaran paket dan jenis toko; toko paling aktif; pendapatan langganan yang dicatat. Kartu angka membuka daftar yang sudah tersaring. |
+| Toko Pelanggan (`/platform/toko`) | Daftar toko dengan filter paket dan kondisi (bisa dipakai, habis dalam 7 hari, masa aktif habis, nonaktif), ekspor Excel/PDF/CSV, edit paket/masa aktif/status, tombol +30 hari. Nama toko membuka **Detail Toko**: pemilik, pemakaian vs batas paket, omzet, pengguna, riwayat langganan, perpanjang (7 hari–1 tahun), ubah paket, nonaktifkan/aktifkan, reset password pemilik, **Ekspor Data** (ZIP CSV seluruh data toko), dan **Keluarkan Semua Sesi** (sesi web, cookie "ingat saya", dan token mobile semua pengguna toko). |
+| Pembayaran (`/platform/pembayaran`) | Semua pembayaran langganan yang dicatat dari seluruh toko per periode, total, pencarian toko/catatan, ekspor. |
+| Log Aktivitas (`/platform/log-aktivitas`) | Jejak audit pengelola layanan: login admin platform, login gagal, perubahan langganan, paket, pengaturan, akses admin, reset password, ekspor data toko. Log internal toko tidak ikut tampil. |
+| Admin Platform (`/platform/admin`) | Tambah/edit akun admin platform dan cabut aksesnya (sesi & tokennya ikut diputus). Akun tidak dihapus supaya jejak audit tetap utuh. |
+| Pengaturan Layanan (`/platform/pengaturan`) | Buka/tutup pendaftaran toko baru (web dan API), lama uji coba, kontak admin dan cara pembayaran yang tampil di halaman `/langganan` toko yang terblokir, serta **paket langganan**: nama, harga per bulan, batas pengguna/produk, tambah paket baru, hapus paket yang tidak dipakai. |
 | Backup & Restore (`/platform/backup`) | Backup database semua toko. |
 
-Setiap perpanjangan, ganti paket, dan perubahan status lewat `App\Services\TenantSubscriptionManager` dan tercatat di `tenant_subscription_logs`, beserta nominal bayar dan catatan kalau diisi. Batas paket tetap diatur di `config/saas.php`.
+Setiap perpanjangan, ganti paket, dan perubahan status lewat `App\Services\TenantSubscriptionManager` dan tercatat di `tenant_subscription_logs`, beserta nominal bayar dan catatan kalau diisi. Paket dibaca dari pengaturan platform (`App\Support\SaasPlans`); `config/saas.php` hanya nilai awal sebelum paket pertama kali disimpan dari panel. Kode paket tidak bisa diganti karena tersimpan di `tenants.plan`.
 
 ### Membuat admin platform
 
@@ -102,7 +104,7 @@ php artisan app:platform-admin --no-interaction --name="Pengelola" --email=ops@l
 
 | Bagian | Lokasi | Catatan |
 |---|---|---|
-| Tenant aktif per request/job | `app/Support/CurrentTenant.php` | Diisi `IdentifyTenant` dari user yang login (session web atau token Sanctum), ikut tersimpan di payload queue, dan sekaligus mengatur team id Spatie. `run($tenant, fn)` untuk console/seeder. |
+| Tenant aktif per request/job | `app/Support/CurrentTenant.php` | Diisi `IdentifyTenant` dari user yang login, sebelum route model binding (`prependToPriorityList` di `bootstrap/app.php`) supaya `{sale}`/`{product}` toko lain menghasilkan 404 (session web atau token Sanctum), ikut tersimpan di payload queue, dan sekaligus mengatur team id Spatie. `run($tenant, fn)` untuk console/seeder. |
 | Filter otomatis | trait `app/Models/Concerns/BelongsToTenant.php` + `app/Models/Scopes/TenantScope.php` | Semua query model dibatasi ke tenant aktif dan `tenant_id` diisi saat model dibuat. Tanpa tenant aktif (console, halaman tamu) scope tidak memfilter apa pun. |
 | Akses toko & status langganan | `app/Http/Middleware/EnsureTenantAccess.php` | Juga terdaftar sebagai persistent middleware Livewire. Akun tanpa toko hanya boleh membuka `platform.*`. |
 | Validasi unique/exists | `app/Support/TenantRule.php` | `Rule::unique()`/`Rule::exists()` bawaan tidak kena global scope; pakai `TenantRule` untuk tabel milik toko. |
@@ -111,7 +113,7 @@ php artisan app:platform-admin --no-interaction --name="Pengelola" --email=ops@l
 | Pembuatan toko | `app/Services/TenantProvisioner.php` | Dipakai pendaftaran, `app:install`, dan seeder. |
 | Realtime | channel `tenant.{id}.dashboard` | `BroadcastsToDashboard` dan `WithRealtimeRefresh` memakai channel toko aktif. |
 | File unggahan | `CurrentTenant::storagePath()` | Foto produk, logo, dan slide disimpan di `tenants/{id}/...`. |
-| Paket & batas | `config/saas.php`, `app/Support/PlanLimits.php`, `Tenant::blockedReason()` | |
+| Paket & batas | `app/Support/SaasPlans.php`, `config/saas.php` (nilai awal), `app/Support/PlanLimits.php`, `Tenant::blockedReason()` | |
 | Ekspor data toko | `app/Services/TenantDataExporter.php` | Menolak jalan tanpa tenant aktif. |
 
 Aturan yang wajib diikuti:
@@ -296,10 +298,22 @@ vendor/bin/pint                # format kode
 
 Workflow `.github/workflows/tests.yml` menjalankan ketiganya di setiap push ke `main` dan setiap pull request.
 
+## Keamanan & Production
+
+| Bagian | Perilaku |
+|---|---|
+| Content-Security-Policy | `App\Http\Middleware\SecurityHeaders`. Tanpa nonce, karena `wire:navigate` menyalin `<script>` halaman baru beserta nonce-nya sendiri. **Jangan menulis `<script>` inline atau atribut `onclick="..."`**: taruh skrip di `resources/js` atau `public/js`, dan pakai `x-on:click` / `data-*`. `'unsafe-eval'` tetap ada karena Alpine bawaan Livewire. Di lokal bawaannya report-only (Laravel Boost menyisipkan skrip inline); set `CSP_REPORT_ONLY=true` di production untuk mencoba dulu tanpa memblokir. |
+| CAPTCHA pendaftaran | Cloudflare Turnstile di `/daftar`, aktif kalau `TURNSTILE_SITE_KEY` dan `TURNSTILE_SECRET_KEY` diisi. Pendaftaran lewat API (aplikasi mobile) tidak memakai CAPTCHA, hanya dibatasi 5 per jam per IP. |
+| Token API mobile | Ditolak setelah `SANCTUM_IDLE_DAYS` hari (bawaan 30) tidak dipakai; token kedaluwarsa dihapus scheduler setiap hari. Aplikasi menerima `401` dan meminta login ulang. |
+| Login OTP & lupa password | Respons sama untuk akun yang terdaftar maupun tidak, jadi form tidak bisa dipakai menebak akun. OTP dibatasi per akun (cooldown 60 detik, 5 salah) dan per IP. |
+| Isolasi toko | `IdentifyTenant` dijalankan sebelum route model binding; lihat [Cara isolasi data bekerja](#cara-isolasi-data-bekerja-untuk-developer). |
+
+Checklist `.env` production: `APP_ENV=production`, `APP_DEBUG=false`, `LOG_LEVEL=warning`, `SESSION_SECURE_COOKIE=true`, kunci Reverb (`REVERB_APP_KEY`/`REVERB_APP_SECRET`) diganti dari nilai contoh, `FONNTE_TOKEN`, kunci Turnstile, dan `composer install --no-dev`. `trustProxies('*')` di `bootstrap/app.php` mengandalkan server asal yang hanya bisa diakses lewat Cloudflare; tutup akses langsung ke IP server dengan firewall, kalau tidak header IP bisa dipalsukan untuk melewati rate limit.
+
 ## Catatan Lingkungan
 
 - Zona waktu default WIB (`APP_TIMEZONE=Asia/Jakarta`) dan bahasa Indonesia (`APP_LOCALE=id`).
 - Broadcasting memakai Reverb (`BROADCAST_CONNECTION=reverb`). Kalau Reverb mati, penyimpanan data tetap berhasil: event memakai `ShouldRescue` dan notifikasi di-queue.
 - Notifikasi dan backup berjalan lewat queue (`QUEUE_CONNECTION=database`), jadi di production perlu worker (`php artisan queue:work`) dan scheduler (`php artisan schedule:run` tiap menit) untuk backup terjadwal. Backup mencakup database semua toko dan hanya bisa diatur admin platform.
-- Masa uji coba toko baru: `SAAS_TRIAL_DAYS` (default 14). Nama, batas pengguna, dan batas produk tiap paket ada di `config/saas.php`.
+- Masa uji coba toko baru: `SAAS_TRIAL_DAYS` (default 14), bisa diubah dari Platform → Pengaturan Layanan. Paket beserta harga dan batasnya juga diatur dari sana; `config/saas.php` hanya nilai awal.
 - Export dokumentasi API ke file: `php artisan api:docs --output=storage/app/openapi.json`.

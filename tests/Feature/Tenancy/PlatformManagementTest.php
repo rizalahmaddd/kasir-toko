@@ -7,30 +7,12 @@ use App\Livewire\Platform\TenantShow;
 use App\Models\Tenant;
 use App\Models\TenantSubscriptionLog;
 use App\Models\User;
-use App\Services\TenantProvisioner;
 use App\Support\CurrentTenant;
 use App\Support\SaasSettings;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Str;
 use Livewire\Livewire;
 use Livewire\Volt\Volt;
-
-function provisionedShop(string $name = 'Toko Pelanggan'): Tenant
-{
-    $previous = app(CurrentTenant::class)->id();
-
-    ['tenant' => $tenant] = app(TenantProvisioner::class)->provision($name, [
-        'name' => 'Pemilik '.$name,
-        'username' => 'pemilik'.Str::lower(Str::random(5)),
-        'email' => Str::lower(Str::random(8)).'@toko.test',
-        'password' => 'rahasia-lama-123',
-    ]);
-
-    app(CurrentTenant::class)->set($previous);
-
-    return $tenant;
-}
 
 function signupPayload(): array
 {

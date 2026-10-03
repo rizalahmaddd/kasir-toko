@@ -3,8 +3,11 @@
 use App\Livewire\Forms\LoginForm;
 use App\Services\WhatsAppOtpService;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Session;
+use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Layout;
+use Livewire\Attributes\Locked;
 use Livewire\Volt\Component;
 
 new #[Layout('layouts.guest')] class extends Component
@@ -25,7 +28,8 @@ new #[Layout('layouts.guest')] class extends Component
 
     public int $otpStep = 1; // 1: input identitas, 2: input 6-digit OTP
 
-    public ?int $otpUserId = null;
+    #[Locked]
+    public ?string $otpChallenge = null;
 
     public string $maskedPhone = '';
 
@@ -67,9 +71,10 @@ new #[Layout('layouts.guest')] class extends Component
             'waIdentifier.required' => 'Masukkan nomor WhatsApp, username, atau email Anda.',
         ]);
 
+        $this->throttleOtp('send', 'waIdentifier', 5, 900);
         $result = $otpService->sendOtp($this->waIdentifier);
 
-        $this->otpUserId = $result['user_id'];
+        $this->otpChallenge = $result['challenge'];
         $this->maskedPhone = $result['masked_phone'];
         $this->cooldownSeconds = $result['cooldown_seconds'];
         $this->otpStep = 2;
@@ -82,19 +87,20 @@ new #[Layout('layouts.guest')] class extends Component
      */
     public function resendOtp(WhatsAppOtpService $otpService): void
     {
-        if (! $this->otpUserId) {
+        if (! $this->otpChallenge) {
             $this->otpStep = 1;
 
             return;
         }
 
-        $remaining = $otpService->getCooldownRemaining($this->otpUserId);
+        $remaining = $otpService->getCooldownRemaining($this->otpChallenge);
         if ($remaining > 0) {
             $this->cooldownSeconds = $remaining;
 
             return;
         }
 
+        $this->throttleOtp('send', 'otp', 5, 900);
         $result = $otpService->sendOtp($this->waIdentifier);
         $this->cooldownSeconds = $result['cooldown_seconds'];
         $this->resetErrorBag();
@@ -113,19 +119,39 @@ new #[Layout('layouts.guest')] class extends Component
             'otp.size' => 'Kode OTP harus tepat 6 angka.',
         ]);
 
-        if (! $this->otpUserId) {
+        if (! $this->otpChallenge) {
             $this->otpStep = 1;
 
             return;
         }
 
-        $user = $otpService->verifyOtp($this->otpUserId, $this->otp);
+        $this->throttleOtp('verify', 'otp', 10, 600);
+        $user = $otpService->verifyOtp($this->otpChallenge, $this->otp);
 
         Auth::login($user, $this->rememberOtp);
 
         Session::regenerate();
 
         $this->redirectIntended(default: route('dashboard', absolute: false), navigate: true);
+    }
+
+    /**
+     * Batas per IP di atas cooldown per akun: tanpa ini satu IP bisa mengirim WhatsApp ke banyak
+     * nomor sekaligus (biaya Fonnte) atau menebak OTP lintas akun.
+     */
+    private function throttleOtp(string $action, string $errorKey, int $maxAttempts, int $decaySeconds): void
+    {
+        $key = "otp-{$action}:".request()->ip();
+
+        if (RateLimiter::tooManyAttempts($key, $maxAttempts)) {
+            $seconds = RateLimiter::availableIn($key);
+
+            throw ValidationException::withMessages([
+                $errorKey => trans('auth.throttle', ['seconds' => $seconds, 'minutes' => ceil($seconds / 60)]),
+            ]);
+        }
+
+        RateLimiter::hit($key, $decaySeconds);
     }
 
     /**
@@ -297,7 +323,7 @@ new #[Layout('layouts.guest')] class extends Component
                 <div class="p-3.5 rounded-xl bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 flex items-center justify-between text-xs">
                     <div class="flex items-center gap-2 text-slate-600 dark:text-slate-400">
                         <span class="inline-block w-2 h-2 rounded-full bg-emerald-500 animate-pulse"></span>
-                        <span>OTP terkirim ke: <strong class="text-slate-900 dark:text-slate-100 font-mono tracking-wide font-bold">{{ $maskedPhone }}</strong></span>
+                        <span>Kalau akun terdaftar, OTP dikirim ke <strong class="text-slate-900 dark:text-slate-100 font-bold">{{ $maskedPhone }}</strong></span>
                     </div>
                     <button type="button" wire:click="backToOtpIdentifier" class="text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300 font-semibold underline focus:outline-none cursor-pointer">
                         Ubah

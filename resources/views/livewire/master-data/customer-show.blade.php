@@ -15,7 +15,7 @@
                 </div>
                 <p class="text-xs text-slate-400 mt-1 font-mono">{{ $customer->code }}{{ $customer->type ? ' · '.$customer->type : '' }}</p>
             </div>
-            <a href="{{ route('master-data.customers.print', $customer) }}" target="_blank" onclick="window.open(this.href, '_blank'); return false;" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold px-4 py-2 rounded-lg text-xs inline-flex items-center justify-center gap-2 transition min-h-[44px] self-start sm:self-auto">
+            <a href="{{ route('master-data.customers.print', $customer) }}" target="_blank" x-on:click.prevent="window.open($el.href, '_blank')" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold px-4 py-2 rounded-lg text-xs inline-flex items-center justify-center gap-2 transition min-h-[44px] self-start sm:self-auto">
                 <i data-lucide="printer" class="w-4 h-4"></i>
                 Cetak Kartu
             </a>

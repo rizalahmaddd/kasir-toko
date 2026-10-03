@@ -22,7 +22,10 @@ use App\Support\OpenApi\Attributes\ApiQuery;
 use App\Support\OpenApi\Attributes\ApiResponse;
 use App\Support\OpenApi\Attributes\ApiTag;
 use App\Support\PosSettings;
+use App\Models\Setting;
 use App\Support\Qris;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -36,6 +39,62 @@ class CashierController extends Controller
      * Pajak, metode pembayaran aktif, nominal cepat, izin diskon akun ini, dan status shift.
      * Ambil ulang setelah membuka shift atau saat layar kasir dibuka.
      */
+    /**
+     * Ubah sebagian pengaturan kasir.
+     */
+    #[ApiResponse(PosConfigResource::class)]
+    public function updateSettings(Request $request): PosConfigResource
+    {
+        Gate::authorize('settings.pos.manage');
+
+        $validated = $request->validate([
+            'allow_negative_stock' => ['sometimes', 'boolean'],
+            'allow_credit' => ['sometimes', 'boolean'],
+            'auto_print' => ['sometimes', 'boolean'],
+            'tax_enabled' => ['sometimes', 'boolean'],
+            'tax_rate' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:100'],
+            'tax_label' => ['sometimes', 'string', 'max:20'],
+            'receipt_width' => ['sometimes', Rule::in(['58', '80'])],
+            'receipt_header' => ['sometimes', 'nullable', 'string', 'max:300'],
+            'receipt_footer' => ['sometimes', 'nullable', 'string', 'max:300'],
+        ]);
+
+        $settings = [];
+        if (array_key_exists('allow_negative_stock', $validated)) {
+            $settings['pos.allow_negative_stock'] = $validated['allow_negative_stock'] ? '1' : '0';
+        }
+        if (array_key_exists('allow_credit', $validated)) {
+            $settings['pos.allow_credit'] = $validated['allow_credit'] ? '1' : '0';
+        }
+        if (array_key_exists('auto_print', $validated)) {
+            $settings['pos.auto_print'] = $validated['auto_print'] ? '1' : '0';
+        }
+        if (array_key_exists('tax_enabled', $validated)) {
+            $settings['pos.tax_enabled'] = $validated['tax_enabled'] ? '1' : '0';
+        }
+        if (array_key_exists('tax_rate', $validated)) {
+            $settings['pos.tax_rate'] = (string) ($validated['tax_rate'] ?? '0');
+        }
+        if (array_key_exists('tax_label', $validated)) {
+            $settings['pos.tax_label'] = $validated['tax_label'];
+        }
+        if (array_key_exists('receipt_width', $validated)) {
+            $settings['pos.receipt_width'] = $validated['receipt_width'];
+        }
+        if (array_key_exists('receipt_header', $validated)) {
+            $settings['pos.receipt_header'] = trim((string) $validated['receipt_header']);
+        }
+        if (array_key_exists('receipt_footer', $validated)) {
+            $settings['pos.receipt_footer'] = trim((string) $validated['receipt_footer']);
+        }
+
+        if (! empty($settings)) {
+            Setting::putMany($settings);
+        }
+
+        return $this->config($request);
+    }
+
     public function config(Request $request): PosConfigResource
     {
         $user = $request->user();

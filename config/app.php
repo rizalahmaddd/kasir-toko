@@ -123,4 +123,14 @@ return [
         'store' => env('APP_MAINTENANCE_STORE', 'database'),
     ],
 
+    /*
+    | Content-Security-Policy dari App\Http\Middleware\SecurityHeaders. Mode report-only hanya
+    | melaporkan pelanggaran di console browser tanpa memblokir; bawaannya aktif di lokal karena
+    | Laravel Boost menyisipkan skrip inline untuk browser-logs.
+    */
+    'csp' => [
+        'enabled' => (bool) env('CSP_ENABLED', true),
+        'report_only' => (bool) env('CSP_REPORT_ONLY', env('APP_ENV') === 'local'),
+    ],
+
 ];

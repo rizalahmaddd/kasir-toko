@@ -2,10 +2,12 @@
 
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\TenantProvisioner;
 use App\Support\CurrentTenant;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\PermissionSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -139,6 +141,25 @@ function seedDemoTenant(): Tenant
 
     $tenant = Tenant::query()->where('slug', 'toko-demo')->sole();
     app(CurrentTenant::class)->set($tenant);
+
+    return $tenant;
+}
+
+/**
+ * Toko lengkap seperti hasil pendaftaran (peran bawaan + akun pemilik), tanpa mengubah tenant aktif tes.
+ */
+function provisionedShop(string $name = 'Toko Pelanggan'): Tenant
+{
+    $previous = app(CurrentTenant::class)->id();
+
+    ['tenant' => $tenant] = app(TenantProvisioner::class)->provision($name, [
+        'name' => 'Pemilik '.$name,
+        'username' => 'pemilik'.Str::lower(Str::random(5)),
+        'email' => Str::lower(Str::random(8)).'@toko.test',
+        'password' => 'rahasia-lama-123',
+    ]);
+
+    app(CurrentTenant::class)->set($previous);
 
     return $tenant;
 }

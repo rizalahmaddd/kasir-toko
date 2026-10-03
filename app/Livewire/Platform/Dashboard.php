@@ -6,6 +6,7 @@ use App\Enums\StoreType;
 use App\Models\Sale;
 use App\Models\Tenant;
 use App\Models\TenantSubscriptionLog;
+use App\Support\SaasPlans;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Livewire\Attributes\Layout;
@@ -45,7 +46,7 @@ class Dashboard extends Component
     {
         $counts = Tenant::query()->select('plan', DB::raw('count(*) as total'))->groupBy('plan')->pluck('total', 'plan');
 
-        return collect(config('saas.plans'))
+        return collect(SaasPlans::all())
             ->mapWithKeys(fn (array $plan, string $key) => [$plan['label'] => (int) ($counts[$key] ?? 0)])
             ->all();
     }
@@ -76,9 +77,7 @@ class Dashboard extends Component
 
         return Tenant::query()
             ->where('status', Tenant::STATUS_ACTIVE)
-            ->where(fn ($query) => $query
-                ->where(fn ($trial) => $trial->where('plan', Tenant::PLAN_TRIAL)->whereBetween('trial_ends_at', [now(), $until]))
-                ->orWhere(fn ($paid) => $paid->where('plan', '!=', Tenant::PLAN_TRIAL)->whereBetween('subscription_ends_at', [now(), $until])))
+            ->accessEndsBetween(now(), $until)
             ->get()
             ->sortBy(fn (Tenant $tenant) => $tenant->accessEndsAt())
             ->values();

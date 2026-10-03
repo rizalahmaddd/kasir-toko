@@ -50,6 +50,15 @@ class Setting extends Model
     }
 
     /**
+     * Nilai milik platform saja, tidak bisa ditimpa toko. Dipakai untuk pengaturan layanan
+     * (paket, pendaftaran) supaya baris milik toko dengan kunci yang sama tidak ikut terbaca.
+     */
+    public static function platform(string $key, ?string $default = null): ?string
+    {
+        return static::valuesFor(null)[$key] ?? $default;
+    }
+
+    /**
      * @return array<string, string|null>
      */
     protected static function allValues(): array

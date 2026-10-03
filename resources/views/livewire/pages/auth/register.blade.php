@@ -4,6 +4,7 @@ use App\Http\Requests\Api\V1\Auth\RegisterRequest;
 use App\Models\User;
 use App\Services\TenantProvisioner;
 use App\Support\SaasSettings;
+use App\Support\Turnstile;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Session;
@@ -27,6 +28,8 @@ new #[Layout('layouts.guest')] class extends Component
 
     public string $password_confirmation = '';
 
+    public string $captchaToken = '';
+
     /**
      * Daftar toko baru beserta akun pemiliknya, lalu langsung masuk ke persiapan toko.
      */
@@ -45,6 +48,16 @@ new #[Layout('layouts.guest')] class extends Component
         $this->phone = filled($this->phone) ? User::normalizePhone($this->phone) : '';
 
         $validated = $this->validate(RegisterRequest::accountRules(), User::identityValidationMessages(), ['shop_name' => 'nama toko']);
+
+        // Token Turnstile hanya berlaku sekali, jadi widget diminta membuat token baru setelah dicek.
+        $captchaPassed = Turnstile::verify($this->captchaToken, request()->ip());
+        $this->captchaToken = '';
+        $this->dispatch('turnstile-reset');
+
+        if (! $captchaPassed) {
+            throw ValidationException::withMessages(['captchaToken' => 'Selesaikan verifikasi keamanan dulu, lalu coba lagi.']);
+        }
+
         RateLimiter::hit($throttleKey, 3600);
 
         ['owner' => $owner] = $provisioner->provision(trim($validated['shop_name']), [
@@ -119,6 +132,26 @@ new #[Layout('layouts.guest')] class extends Component
                 </div>
             </div>
 
+            @if ($captchaSiteKey = Turnstile::siteKey())
+                <div>
+                    <div
+                        wire:ignore
+                        x-data="{ widgetId: null }"
+                        x-init="
+                            const render = () => widgetId = window.turnstile.render($el, {
+                                sitekey: @js($captchaSiteKey),
+                                language: 'id',
+                                callback: (token) => $wire.set('captchaToken', token, false),
+                                'expired-callback': () => $wire.set('captchaToken', '', false),
+                            });
+                            const wait = setInterval(() => { if (window.turnstile) { clearInterval(wait); render(); } }, 100);
+                        "
+                        x-on:turnstile-reset.window="widgetId !== null && window.turnstile.reset(widgetId)"
+                    ></div>
+                    <x-input-error :messages="$errors->get('captchaToken')" class="mt-1.5" />
+                </div>
+            @endif
+
             <div class="pt-2">
                 <x-primary-button class="w-full justify-center" wire:loading.attr="disabled">
                     <x-loading-label target="register" loading="Menyiapkan toko...">Daftar &amp; Mulai</x-loading-label>
@@ -132,3 +165,9 @@ new #[Layout('layouts.guest')] class extends Component
         <a href="{{ route('login') }}" wire:navigate class="font-semibold text-emerald-600 dark:text-emerald-400 hover:underline">Masuk</a>
     </p>
 </div>
+
+@assets
+    @if (Turnstile::enabled())
+        <script src="{{ Turnstile::SCRIPT_URL }}" async defer></script>
+    @endif
+@endassets

@@ -2,8 +2,11 @@
 
 use App\Livewire\Settings\RolesAndPermissions;
 use App\Models\Product;
+use App\Models\Setting;
 use App\Models\Tenant;
 use App\Support\CurrentTenant;
+use App\Support\SaasPlans;
+use App\Support\SaasSettings;
 use Livewire\Livewire;
 
 it('locks the API of a suspended shop but still answers who the user is', function () {
@@ -17,6 +20,28 @@ it('locks the API of a suspended shop but still answers who the user is', functi
     $this->getJson('/api/v1/auth/me')
         ->assertOk()
         ->assertJsonPath('data.tenant.blocked_reason', 'tenant_suspended');
+});
+
+it('tells a blocked shop on the API how to renew', function () {
+    app(CurrentTenant::class)->run(null, function () {
+        Setting::put(SaasSettings::SUPPORT_CONTACT, '0812-0000-1111');
+        Setting::put(SaasSettings::PAYMENT_INSTRUCTIONS, 'Transfer BCA 123');
+    });
+    SaasPlans::save([...SaasPlans::all(), 'basic' => ['label' => 'Basic', 'price' => 99000, 'max_users' => 3, 'max_products' => 1000]]);
+    $user = apiActingAs('admin');
+
+    $this->getJson('/api/v1/auth/me')->assertOk()->assertJsonPath('data.tenant.renewal', null);
+
+    $this->tenant->update(['status' => Tenant::STATUS_SUSPENDED]);
+    $user->unsetRelation('tenant');
+    $renewal = [
+        'contact' => '0812-0000-1111',
+        'payment_instructions' => 'Transfer BCA 123',
+        'plans' => [['key' => 'basic', 'label' => 'Basic', 'price' => 99000]],
+    ];
+
+    $this->getJson('/api/v1/master-data/products')->assertStatus(402)->assertJsonPath('renewal', $renewal);
+    $this->getJson('/api/v1/auth/me')->assertOk()->assertJsonPath('data.tenant.renewal', $renewal);
 });
 
 it('locks the API once the trial has ended', function () {

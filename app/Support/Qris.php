@@ -3,6 +3,7 @@
 namespace App\Support;
 
 use chillerlan\QRCode\Common\EccLevel;
+use chillerlan\QRCode\Common\GDLuminanceSource;
 use chillerlan\QRCode\QRCode;
 use chillerlan\QRCode\QROptions;
 use InvalidArgumentException;
@@ -15,6 +16,8 @@ use Throwable;
  */
 class Qris
 {
+    private const READ_MAX_SIDE = 1200;
+
     /**
      * Kunci tag "10" ke atas otomatis jadi integer di array PHP; bandingkan lewat (string)/(int).
      *
@@ -148,7 +151,22 @@ class Qris
     public static function readImage(string $path): ?string
     {
         try {
-            $result = (new QRCode(new QROptions(['readerUseImagickIfAvailable' => false, 'readerIncreaseContrast' => true])))->readFromFile($path);
+            $image = imagecreatefromstring((string) file_get_contents($path));
+
+            if ($image === false) {
+                return null;
+            }
+
+            // Reader membuat array luminance per piksel; foto kamera 12MP butuh ~500MB dan memicu
+            // fatal "memory exhausted" yang tidak bisa di-catch, jadi gambar dikecilkan dulu.
+            if (max(imagesx($image), imagesy($image)) > self::READ_MAX_SIDE) {
+                $image = imagesx($image) >= imagesy($image)
+                    ? imagescale($image, self::READ_MAX_SIDE)
+                    : imagescale($image, (int) round(imagesx($image) * self::READ_MAX_SIDE / imagesy($image)), self::READ_MAX_SIDE);
+            }
+
+            $options = new QROptions(['readerIncreaseContrast' => true]);
+            $result = (new QRCode($options))->readFromSource(new GDLuminanceSource($image, $options));
         } catch (Throwable) {
             return null;
         }

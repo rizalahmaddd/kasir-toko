@@ -88,3 +88,22 @@ it('keeps accounts without cashier access out of the cashier endpoints', functio
 
     $this->getJson('/api/v1/pos/config')->assertForbidden();
 });
+
+it('updates pos settings via api', function () {
+    apiActingAs('kasir');
+    $this->patchJson('/api/v1/pos/settings', ['allow_negative_stock' => true])
+        ->assertForbidden();
+
+    apiActingAs('admin');
+    $this->patchJson('/api/v1/pos/settings', ['allow_negative_stock' => true])
+        ->assertOk()
+        ->assertJsonPath('data.allow_negative_stock', true);
+
+    expect(\App\Support\PosSettings::allowNegativeStock())->toBeTrue();
+
+    $this->patchJson('/api/v1/pos/settings', ['allow_negative_stock' => false])
+        ->assertOk()
+        ->assertJsonPath('data.allow_negative_stock', false);
+
+    expect(\App\Support\PosSettings::allowNegativeStock())->toBeFalse();
+});

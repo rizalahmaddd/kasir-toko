@@ -113,7 +113,7 @@
                         </x-table.td>
                         <x-table.td align="right">
                             <div class="flex items-center justify-end gap-1">
-                                <a href="{{ route('pos.receipt', $sale) }}" target="_blank" onclick="window.open(this.href, '_blank'); return false;" title="Cetak ulang struk" aria-label="Cetak ulang struk {{ $sale->number }}"
+                                <a href="{{ route('pos.receipt', $sale) }}" target="_blank" x-on:click.prevent="window.open($el.href, '_blank')" title="Cetak ulang struk" aria-label="Cetak ulang struk {{ $sale->number }}"
                                     class="inline-flex items-center justify-center w-11 h-11 sm:w-8 sm:h-8 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800">
                                     <i data-lucide="printer" class="w-4 h-4"></i>
                                 </a>

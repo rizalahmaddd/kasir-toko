@@ -7,10 +7,10 @@
 
 <div class="space-y-4 sm:space-y-6">
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <x-dashboard.stat title="Toko Aktif" :value="Num::quantity($counts['active'])" icon="store" tone="emerald" :subtitle="'dari '.Num::quantity($counts['total']).' toko terdaftar'" :href="route('platform.tenants')" />
+        <x-dashboard.stat title="Toko Aktif" :value="Num::quantity($counts['active'])" icon="store" tone="emerald" :subtitle="'dari '.Num::quantity($counts['total']).' toko terdaftar'" :href="route('platform.tenants', ['status' => 'usable'])" />
         <x-dashboard.stat title="Sedang Uji Coba" :value="Num::quantity($counts['trial'])" icon="hourglass" :subtitle="Num::quantity($counts['new_30d']).' daftar 30 hari terakhir'" />
-        <x-dashboard.stat title="Masa Aktif Habis" :value="Num::quantity($counts['expired'])" icon="calendar-x" :tone="$counts['expired'] > 0 ? 'amber' : 'slate'" :subtitle="Num::quantity($counts['suspended']).' toko dinonaktifkan'" />
-        <x-dashboard.stat title="Pendapatan Bulan Ini" :value="Num::currency($revenue['this_month'])" icon="wallet" :subtitle="Num::currency($revenue['last_30d']).' dalam 30 hari'" />
+        <x-dashboard.stat title="Masa Aktif Habis" :value="Num::quantity($counts['expired'])" icon="calendar-x" :tone="$counts['expired'] > 0 ? 'amber' : 'slate'" :subtitle="Num::quantity($counts['suspended']).' toko dinonaktifkan'" :href="route('platform.tenants', ['status' => 'expired'])" />
+        <x-dashboard.stat title="Pendapatan Bulan Ini" :value="Num::currency($revenue['this_month'])" icon="wallet" :subtitle="Num::currency($revenue['last_30d']).' dalam 30 hari'" :href="route('platform.payments')" />
     </div>
 
     <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 sm:gap-6">

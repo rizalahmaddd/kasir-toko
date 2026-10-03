@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Route;
 Route::middleware('can:pos.sell')->group(function () {
     Route::prefix('pos')->name('pos.')->middleware('feature:pos.cashier')->group(function () {
         Route::get('config', [CashierController::class, 'config'])->name('config');
+        Route::match(['put', 'patch'], 'settings', [CashierController::class, 'updateSettings'])->middleware('can:settings.pos.manage')->name('settings.update');
         Route::get('categories', [CashierController::class, 'categories'])->name('categories');
         Route::get('products', [CashierController::class, 'products'])->name('products');
         Route::get('products/lookup', [CashierController::class, 'lookup'])->name('products.lookup');

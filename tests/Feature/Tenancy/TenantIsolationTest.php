@@ -51,6 +51,24 @@ it('returns 404 for another shop\'s sale page', function () {
     $this->get(route('sales.show', $foreign))->assertNotFound();
 });
 
+it('resolves route bindings inside the shop of the logged-in user', function () {
+    $foreign = inOtherTenant(fn () => Sale::factory()->create());
+    $product = inOtherTenant(fn () => Product::factory()->create(['name' => 'Milik Toko Lain']), $foreign->tenant);
+
+    // A real request starts without an active tenant; the test case presets one for factories.
+    actingAsAdmin();
+    app(CurrentTenant::class)->set(null);
+    $this->get(route('pos.receipt', $foreign))->assertNotFound();
+
+    apiActingAs('admin');
+    app(CurrentTenant::class)->set(null);
+    $this->getJson("/api/v1/sales/{$foreign->id}")->assertNotFound();
+    app(CurrentTenant::class)->set(null);
+    $this->putJson("/api/v1/master-data/products/{$product->id}", ['name' => 'Diambil', 'unit' => 'pcs', 'price' => 1])->assertNotFound();
+
+    expect($product->fresh()->name)->toBe('Milik Toko Lain');
+});
+
 it('lets two shops use the same SKU but not twice in one shop', function () {
     inOtherTenant(fn () => Product::factory()->create(['sku' => 'KOPI-01']));
     apiActingAs('admin');

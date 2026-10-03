@@ -4,6 +4,7 @@ namespace App\Livewire\Platform;
 
 use App\Livewire\Concerns\WithCrudActions;
 use App\Models\User;
+use App\Services\UserSessionRevoker;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
@@ -47,6 +48,10 @@ class Admins extends Component
             }
 
             $admin->save();
+
+            if (filled($validated['password']) && ! $admin->is(Auth::user())) {
+                app(UserSessionRevoker::class)->revoke([$admin->id]);
+            }
             $this->notify("Akun {$admin->name} diperbarui.");
         } else {
             $admin = User::query()->create([
@@ -77,8 +82,11 @@ class Admins extends Component
         $admin->forceFill(['is_platform_admin' => ! $admin->is_platform_admin])->save();
 
         if (! $admin->is_platform_admin) {
-            $admin->tokens()->delete();
+            app(UserSessionRevoker::class)->revoke([$admin->id]);
         }
+
+        activity('platform')->performedOn($admin)->event('updated')
+            ->log($admin->is_platform_admin ? "Akses admin platform {$admin->name} dipulihkan." : "Akses admin platform {$admin->name} dicabut.");
 
         $this->notify($admin->is_platform_admin ? "Akses {$admin->name} dipulihkan." : "Akses {$admin->name} dicabut.");
     }

@@ -40,6 +40,12 @@
                     <x-secondary-button size="sm" wire:click="openChangePlan">
                         <i data-lucide="layers" class="w-4 h-4"></i> Ubah Paket
                     </x-secondary-button>
+                    <x-secondary-button size="sm" data-href="{{ route('platform.tenants.export', $tenant) }}" x-on:click="window.location.href = $el.dataset.href">
+                        <i data-lucide="download" class="w-4 h-4"></i> Ekspor Data
+                    </x-secondary-button>
+                    <x-secondary-button size="sm" x-on:click="$dispatch('open-modal', 'revoke-sessions')">
+                        <i data-lucide="log-out" class="w-4 h-4"></i> Keluarkan Semua Sesi
+                    </x-secondary-button>
                     @if ($tenant->isActive())
                         <x-danger-button size="sm" x-on:click="$dispatch('open-modal', 'toggle-status')">
                             <i data-lucide="ban" class="w-4 h-4"></i> Nonaktifkan
@@ -144,7 +150,7 @@
                             <span class="block text-slate-200 font-medium">
                                 {{ $log->actionLabel() }}
                                 @if ($log->from_plan !== $log->to_plan)
-                                    <span class="text-slate-400 font-normal">· {{ config("saas.plans.{$log->from_plan}.label", $log->from_plan) }} → {{ config("saas.plans.{$log->to_plan}.label", $log->to_plan) }}</span>
+                                    <span class="text-slate-400 font-normal">· {{ \App\Support\SaasPlans::label($log->from_plan) }} → {{ \App\Support\SaasPlans::label($log->to_plan) }}</span>
                                 @endif
                             </span>
                             <span class="block text-[11px] text-slate-400">
@@ -242,11 +248,24 @@
             </div>
         </x-modal>
 
+        <x-modal name="revoke-sessions" :show="false" max-width="sm">
+            <div class="p-4 sm:p-6 space-y-4">
+                <x-modal-header icon="log-out" tone="amber" title="Keluarkan semua pengguna?" closeable />
+                <p class="text-sm text-slate-400">Semua pengguna {{ $tenant->name }} keluar dari web dan aplikasi mobile, termasuk sesi "ingat saya". Mereka tetap bisa masuk lagi dengan password masing-masing. Pakai ini kalau ada akun yang dicurigai disalahgunakan.</p>
+                <x-modal-actions>
+                    <x-secondary-button x-on:click="$dispatch('close')">Batal</x-secondary-button>
+                    <x-danger-button wire:click="revokeSessions" wire:loading.attr="disabled">
+                        <x-loading-label target="revokeSessions" loading="Memproses...">Keluarkan Semua</x-loading-label>
+                    </x-danger-button>
+                </x-modal-actions>
+            </div>
+        </x-modal>
+
         @if ($owner)
             <x-modal name="reset-owner-password" :show="false" max-width="md">
                 <form wire:submit="resetOwnerPassword" class="p-4 sm:p-6 space-y-4">
                     <x-modal-header icon="key-round" tone="amber" title="Reset Password Pemilik" closeable />
-                    <p class="text-xs text-slate-400">Password {{ $owner->name }} diganti dan semua sesi aplikasi mobile-nya dikeluarkan. Sampaikan password baru lewat jalur yang aman.</p>
+                    <p class="text-xs text-slate-400">Password {{ $owner->name }} diganti dan semua sesinya di web maupun aplikasi mobile dikeluarkan. Sampaikan password baru lewat jalur yang aman.</p>
                     <div>
                         <x-input-label for="newPassword" value="Password Baru *" />
                         <x-text-input wire:model="newPassword" id="newPassword" type="text" class="w-full font-mono" autocomplete="off" />

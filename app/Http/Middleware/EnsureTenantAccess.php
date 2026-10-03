@@ -4,6 +4,7 @@ namespace App\Http\Middleware;
 
 use App\Models\User;
 use App\Support\CurrentTenant;
+use App\Support\SaasSettings;
 use Closure;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -57,7 +58,7 @@ class EnsureTenantAccess
         }
 
         if ($isApi) {
-            return response()->json(['message' => self::MESSAGES[$reason], 'reason' => $reason], 402);
+            return response()->json(['message' => self::MESSAGES[$reason], 'reason' => $reason, 'renewal' => SaasSettings::renewalInfo()], 402);
         }
 
         abort_if($this->isLivewire($request), 402, self::MESSAGES[$reason]);

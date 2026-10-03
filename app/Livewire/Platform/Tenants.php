@@ -5,6 +5,8 @@ namespace App\Livewire\Platform;
 use App\Livewire\Concerns\WithCrudActions;
 use App\Models\Tenant;
 use App\Services\TenantSubscriptionManager;
+use App\Support\SaasPlans;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Carbon;
 use Illuminate\Validation\Rule;
 use Livewire\Attributes\Layout;
@@ -18,8 +20,18 @@ class Tenants extends Component
 {
     use WithCrudActions;
 
+    public const STATUS_FILTERS = [
+        'usable' => 'Bisa dipakai',
+        'ending' => 'Habis dalam 7 hari',
+        'expired' => 'Masa aktif habis',
+        Tenant::STATUS_SUSPENDED => 'Nonaktif',
+    ];
+
     #[Url(as: 'status')]
     public string $statusFilter = '';
+
+    #[Url(as: 'paket')]
+    public string $planFilter = '';
 
     public string $name = '';
 
@@ -34,6 +46,11 @@ class Tenants extends Component
     public string $note = '';
 
     public function updatingStatusFilter(): void
+    {
+        $this->resetPage();
+    }
+
+    public function updatingPlanFilter(): void
     {
         $this->resetPage();
     }
@@ -67,12 +84,23 @@ class Tenants extends Component
         $this->notify("Masa aktif {$tenant->name} diperpanjang {$days} hari.");
     }
 
-    public function render()
+    /**
+     * @return Builder<Tenant>
+     */
+    private function filteredQuery(): Builder
     {
         $query = Tenant::query()
             ->withCount('users')
-            ->when($this->search, fn ($query) => $query->where(fn ($sub) => $sub->where('name', 'like', "%{$this->search}%")->orWhere('slug', 'like', "%{$this->search}%")))
-            ->when($this->statusFilter, fn ($query) => $query->where('status', $this->statusFilter));
+            ->when($this->search, fn (Builder $query) => $query->where(fn (Builder $sub) => $sub->where('name', 'like', "%{$this->search}%")->orWhere('slug', 'like', "%{$this->search}%")))
+            ->when($this->planFilter, fn (Builder $query) => $query->where('plan', $this->planFilter))
+            ->when($this->statusFilter, fn (Builder $query) => match ($this->statusFilter) {
+                // Nilai lama di URL (?status=active) tetap dikenali.
+                'usable', Tenant::STATUS_ACTIVE => $query->where('status', Tenant::STATUS_ACTIVE)->whereNot(fn (Builder $sub) => $sub->expired()),
+                'ending' => $query->where('status', Tenant::STATUS_ACTIVE)->accessEndsBetween(now(), now()->addDays(7)),
+                'expired' => $query->where('status', Tenant::STATUS_ACTIVE)->expired(),
+                Tenant::STATUS_SUSPENDED => $query->where('status', Tenant::STATUS_SUSPENDED),
+                default => $query,
+            });
 
         $this->applySorting($query, [
             'name' => 'name',
@@ -81,9 +109,38 @@ class Tenants extends Component
             'created_at' => 'created_at',
         ], 'created_at', 'desc');
 
+        return $query;
+    }
+
+    public function export(string $format = 'xlsx')
+    {
+        $this->authorizeManage();
+
+        $headers = ['Nama Toko', 'Slug', 'Jenis Toko', 'Paket', 'Aktif Sampai', 'Status', 'Pengguna', 'Terdaftar'];
+        $rows = $this->filteredQuery()->lazy()->map(fn (Tenant $tenant) => [
+            $tenant->name,
+            $tenant->slug,
+            $tenant->store_type?->label() ?? '-',
+            $tenant->planLabel(),
+            $tenant->accessEndsAt()?->format('d/m/Y') ?? 'Tanpa batas',
+            match ($tenant->blockedReason()) {
+                null => 'Aktif',
+                'tenant_suspended' => 'Nonaktif',
+                default => 'Masa aktif habis',
+            },
+            $tenant->users_count,
+            $tenant->created_at?->format('d/m/Y'),
+        ]);
+
+        return $this->exportFormattedResponse('toko-pelanggan', $headers, $rows, 'Daftar Toko Pelanggan', null, $format);
+    }
+
+    public function render()
+    {
         return view('livewire.platform.tenants', [
-            'tenants' => $query->paginate($this->perPage),
-            'plans' => collect(config('saas.plans'))->map(fn (array $plan) => $plan['label'])->all(),
+            'tenants' => $this->filteredQuery()->paginate($this->perPage),
+            'plans' => SaasPlans::labels(),
+            'statusFilters' => self::STATUS_FILTERS,
         ]);
     }
 
@@ -129,7 +186,7 @@ class Tenants extends Component
     {
         return [
             'name' => ['required', 'string', 'max:150'],
-            'plan' => ['required', Rule::in(array_keys(config('saas.plans')))],
+            'plan' => ['required', Rule::in(SaasPlans::keys())],
             'status' => ['required', Rule::in([Tenant::STATUS_ACTIVE, Tenant::STATUS_SUSPENDED])],
             'access_ends_at' => ['nullable', 'date'],
             'amount' => ['nullable', 'integer', 'min:0', 'max:1000000000'],

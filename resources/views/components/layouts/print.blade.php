@@ -46,7 +46,7 @@
             }
         </style>
     </head>
-    <body class="font-sans antialiased bg-slate-200 text-slate-900 min-h-screen">
+    <body class="font-sans antialiased bg-slate-200 text-slate-900 min-h-screen" data-fallback-url="{{ route('dashboard') }}">
         <div class="no-print sticky top-0 z-20 bg-slate-900 border-b border-slate-800 px-4 py-2.5 flex flex-wrap items-center justify-between gap-3 shadow-md">
             <div class="flex items-center gap-3">
                 <span class="text-xs text-slate-400 hidden sm:inline">{{ __('Pratinjau dokumen, tidak ikut tercetak.') }}</span>
@@ -56,7 +56,7 @@
                     <button 
                         type="button" 
                         id="btn-portrait"
-                        onclick="setOrientation('portrait')" 
+                        data-orientation="portrait"
                         class="px-2.5 py-1 rounded-md transition flex items-center gap-1.5 cursor-pointer {{ $orientation === 'portrait' ? 'bg-slate-800 text-slate-100 font-semibold shadow-sm' : 'text-slate-400 hover:text-slate-200' }}"
                         title="Format Kertas Tegak (Portrait)">
                         <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -67,7 +67,7 @@
                     <button 
                         type="button" 
                         id="btn-landscape"
-                        onclick="setOrientation('landscape')" 
+                        data-orientation="landscape"
                         class="px-2.5 py-1 rounded-md transition flex items-center gap-1.5 cursor-pointer {{ $orientation === 'landscape' ? 'bg-slate-800 text-slate-100 font-semibold shadow-sm' : 'text-slate-400 hover:text-slate-200' }}"
                         title="Format Kertas Melebar (Landscape)">
                         <svg class="w-3.5 h-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor">
@@ -79,10 +79,10 @@
             </div>
 
             <div class="flex items-center gap-2">
-                <button type="button" onclick="closePrintDoc()" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold px-3.5 py-1.5 rounded-lg text-xs flex items-center gap-1.5 min-h-[38px] cursor-pointer transition">
+                <button type="button" data-print-action="close" class="bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 font-semibold px-3.5 py-1.5 rounded-lg text-xs flex items-center gap-1.5 min-h-[38px] cursor-pointer transition">
                     <span>{{ __('Tutup') }}</span>
                 </button>
-                <button onclick="window.print()" class="bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-bold px-3.5 py-1.5 rounded-lg text-xs flex items-center gap-1.5 min-h-[38px] cursor-pointer shadow-sm transition">
+                <button type="button" data-print-action="print" class="bg-emerald-600 hover:bg-emerald-500 text-slate-950 font-bold px-3.5 py-1.5 rounded-lg text-xs flex items-center gap-1.5 min-h-[38px] cursor-pointer shadow-sm transition">
                     <svg class="w-4 h-4" fill="none" viewBox="0 0 24 24" stroke="currentColor">
                         <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 17h2a2 2 0 002-2v-4a2 2 0 00-2-2H5a2 2 0 00-2 2v4a2 2 0 002 2h2m2 4h6a2 2 0 002-2v-4H7v4a2 2 0 002 2zm8-12V5a2 2 0 00-2-2H9a2 2 0 00-2 2v4h10z" />
                     </svg>
@@ -95,59 +95,6 @@
             {{ $slot }}
         </div>
 
-        <script>
-            function setOrientation(mode) {
-                const styleEl = document.getElementById('page-orientation-style');
-                const container = document.getElementById('paper-container');
-                const btnPortrait = document.getElementById('btn-portrait');
-                const btnLandscape = document.getElementById('btn-landscape');
-
-                if (styleEl) {
-                    styleEl.textContent = '@page { size: ' + mode + '; margin: 12mm; }';
-                }
-
-                if (container) {
-                    if (mode === 'landscape') {
-                        container.classList.remove('max-w-3xl');
-                        container.classList.add('max-w-5xl');
-                    } else {
-                        container.classList.remove('max-w-5xl');
-                        container.classList.add('max-w-3xl');
-                    }
-                }
-
-                const activeClasses = ['bg-slate-800', 'text-slate-100', 'font-semibold', 'shadow-sm'];
-                const inactiveClasses = ['text-slate-400', 'hover:text-slate-200'];
-
-                if (btnPortrait && btnLandscape) {
-                    if (mode === 'portrait') {
-                        btnPortrait.classList.add(...activeClasses);
-                        btnPortrait.classList.remove(...inactiveClasses);
-
-                        btnLandscape.classList.remove(...activeClasses);
-                        btnLandscape.classList.add(...inactiveClasses);
-                    } else {
-                        btnLandscape.classList.add(...activeClasses);
-                        btnLandscape.classList.remove(...inactiveClasses);
-
-                        btnPortrait.classList.remove(...activeClasses);
-                        btnPortrait.classList.add(...inactiveClasses);
-                    }
-                }
-            }
-
-            function closePrintDoc() {
-                window.close();
-                setTimeout(function () {
-                    if (window.history.length > 1) {
-                        window.history.back();
-                    } else if (document.referrer) {
-                        window.location.href = document.referrer;
-                    } else {
-                        window.location.href = "{{ route('dashboard') }}";
-                    }
-                }, 150);
-            }
-        </script>
+        <script src="{{ asset('js/print-tools.js') }}?v={{ filemtime(public_path('js/print-tools.js')) }}"></script>
     </body>
 </html>

@@ -135,8 +135,10 @@
                         @foreach ($products->take($limit) as $product)
                             @php
                                 $stock = (float) $product->stock;
-                                $out = $product->track_stock && $stock <= 0;
-                                $low = $product->track_stock && ! $out && $stock <= (float) $product->min_stock;
+                                $allowNegative = \App\Support\PosSettings::allowNegativeStock();
+                                $out = $product->track_stock && $stock <= 0 && ! $allowNegative;
+                                $negativeStock = $product->track_stock && $stock <= 0 && $allowNegative;
+                                $low = $product->track_stock && ! $out && ! $negativeStock && $stock <= (float) $product->min_stock;
                             @endphp
                             <button type="button" wire:key="product-{{ $product->id }}"
                                 data-product="{{ json_encode(\App\Livewire\Pos\Cashier::productPayload($product)) }}"
@@ -165,6 +167,12 @@
                                         <div class="absolute inset-0 bg-slate-950/80 backdrop-blur-[1px] flex items-center justify-center">
                                             <span class="px-2 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wider bg-rose-500 text-white shadow-sm">Habis</span>
                                         </div>
+                                    @elseif ($negativeStock)
+                                        <div class="absolute top-1.5 left-1.5">
+                                            <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500 text-slate-950 shadow-sm flex items-center gap-1">
+                                                <span>Stok {{ \App\Support\NumberFormatter::quantity($stock) }}</span>
+                                            </span>
+                                        </div>
                                     @endif
 
                                     {{-- Cart counter badge --}}
@@ -188,9 +196,9 @@
                                         <span @class([
                                             'text-[10px] tabular-nums whitespace-nowrap',
                                             'text-rose-400 font-bold' => $out,
-                                            'text-amber-400 font-bold px-1.5 py-0.2 rounded bg-amber-500/10 border border-amber-500/20' => $low,
-                                            'text-slate-400 font-medium' => ! $out && ! $low,
-                                        ])>{{ $out ? 'Habis' : \App\Support\NumberFormatter::quantity($stock).' '.$product->unit }}</span>
+                                            'text-amber-400 font-bold px-1.5 py-0.5 rounded bg-amber-500/10 border border-amber-500/20' => $negativeStock || $low,
+                                            'text-slate-400 font-medium' => ! $out && ! $negativeStock && ! $low,
+                                        ])>{{ $out ? 'Habis' : ($negativeStock ? 'Stok: '.\App\Support\NumberFormatter::quantity($stock).' '.$product->unit : \App\Support\NumberFormatter::quantity($stock).' '.$product->unit) }}</span>
                                     @endif
                                 </span>
                             </button>

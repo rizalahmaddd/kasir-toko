@@ -34,11 +34,11 @@
             }
         </style>
     </head>
-    <body>
+    <body data-fallback-url="{{ route('dashboard') }}" data-auto-print="{{ $autoPrint && ! $embedded ? 'true' : 'false' }}">
         @unless ($embedded)
             <div class="toolbar">
-                <button type="button" class="primary" onclick="window.print()">Cetak</button>
-                <button type="button" onclick="closeReceipt()">Tutup</button>
+                <button type="button" class="primary" data-print-action="print">Cetak</button>
+                <button type="button" data-print-action="close">Tutup</button>
             </div>
         @endunless
 
@@ -46,30 +46,6 @@
             {{ $slot }}
         </div>
 
-        <script>
-            function closeReceipt() {
-                window.close();
-                setTimeout(function () {
-                    if (window.history.length > 1) {
-                        window.history.back();
-                    } else if (document.referrer) {
-                        window.location.href = document.referrer;
-                    } else {
-                        window.location.href = "{{ route('dashboard') }}";
-                    }
-                }, 150);
-            }
-        </script>
-
-        @if ($autoPrint && ! $embedded)
-            <script>
-                window.addEventListener('load', function () {
-                    setTimeout(function () { window.print(); }, 150);
-                });
-                window.addEventListener('afterprint', function () {
-                    closeReceipt();
-                });
-            </script>
-        @endif
+        <script src="{{ asset('js/print-tools.js') }}?v={{ filemtime(public_path('js/print-tools.js')) }}"></script>
     </body>
 </html>

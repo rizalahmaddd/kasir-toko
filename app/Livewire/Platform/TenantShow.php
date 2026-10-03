@@ -8,7 +8,9 @@ use App\Models\Tenant;
 use App\Models\TenantSubscriptionLog;
 use App\Models\User;
 use App\Services\TenantSubscriptionManager;
+use App\Services\UserSessionRevoker;
 use App\Support\CurrentTenant;
+use App\Support\SaasPlans;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
@@ -85,7 +87,7 @@ class TenantShow extends Component
 
         $this->amount = preg_replace('/\D/', '', $this->amount) ?? '';
         $validated = $this->validate([
-            'plan' => ['required', Rule::in(array_keys(config('saas.plans')))],
+            'plan' => ['required', Rule::in(SaasPlans::keys())],
             'access_ends_at' => ['nullable', 'date'],
             ...$this->paymentRules(),
         ]);
@@ -122,7 +124,7 @@ class TenantShow extends Component
         $this->validate(['newPassword' => ['required', 'string', Password::defaults()]]);
 
         $owner->forceFill(['password' => Hash::make($this->newPassword)])->save();
-        $owner->tokens()->delete();
+        app(UserSessionRevoker::class)->revoke([$owner->id]);
 
         // Dicatat di tenant toko itu supaya pemiliknya juga melihat jejaknya di Log Aktivitas.
         app(CurrentTenant::class)->run($this->tenant, fn () => activity()->performedOn($owner)->event('password-reset')->log('Password pemilik direset oleh admin platform'));
@@ -130,6 +132,21 @@ class TenantShow extends Component
         $this->dispatch('close-modal', 'reset-owner-password');
         $this->resetForm();
         $this->notify("Password {$owner->name} direset. Sampaikan password baru ke pemilik toko.");
+    }
+
+    public function revokeSessions(UserSessionRevoker $revoker): void
+    {
+        $this->authorizeManage();
+
+        $userIds = User::query()->withoutGlobalScopes()->where('tenant_id', $this->tenant->id)->pluck('id')->all();
+        $revoker->revoke($userIds);
+
+        activity('platform')->performedOn($this->tenant)->event('sessions_revoked')
+            ->withProperties(['users' => count($userIds)])
+            ->log("Semua sesi pengguna {$this->tenant->name} diputus.");
+
+        $this->dispatch('close-modal', 'revoke-sessions');
+        $this->notify('Semua pengguna toko ini dikeluarkan dari web dan aplikasi mobile.');
     }
 
     /**
@@ -196,7 +213,7 @@ class TenantShow extends Component
     public function render()
     {
         return view('livewire.platform.tenant-show', [
-            'plans' => collect(config('saas.plans'))->map(fn (array $plan) => $plan['label'])->all(),
+            'plans' => SaasPlans::labels(),
         ])
             ->layout('layouts.app', ['heading' => $this->tenant->name])
             ->title($this->tenant->name);

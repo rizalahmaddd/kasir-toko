@@ -8,13 +8,14 @@ return [
     'trial_days' => (int) env('SAAS_TRIAL_DAYS', 14),
 
     /*
-    | Paket langganan. Batas null berarti tidak dibatasi. Harga dan tagihan diatur di luar
-    | aplikasi; admin platform memperpanjang masa aktif dari panel Platform.
+    | Paket langganan bawaan sebelum diubah dari Platform -> Pengaturan Layanan. Batas null
+    | berarti tidak dibatasi; harga per bulan (Rupiah) hanya informasi untuk toko, pembayaran
+    | tetap dicatat manual oleh admin platform.
     */
     'plans' => [
-        'trial' => ['label' => 'Uji Coba', 'max_users' => 3, 'max_products' => 100],
-        'basic' => ['label' => 'Basic', 'max_users' => 3, 'max_products' => 1000],
-        'pro' => ['label' => 'Pro', 'max_users' => null, 'max_products' => null],
+        'trial' => ['label' => 'Uji Coba', 'price' => null, 'max_users' => 3, 'max_products' => 100],
+        'basic' => ['label' => 'Basic', 'price' => null, 'max_users' => 3, 'max_products' => 1000],
+        'pro' => ['label' => 'Pro', 'price' => null, 'max_users' => null, 'max_products' => null],
     ],
 
 ];

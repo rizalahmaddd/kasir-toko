@@ -3,7 +3,9 @@
 namespace App\Models;
 
 use App\Enums\StoreType;
+use App\Support\SaasPlans;
 use Database\Factories\TenantFactory;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -58,6 +60,28 @@ class Tenant extends Model
             ->min('model_has_roles.model_id');
 
         return $ownerId ? User::withoutGlobalScopes()->find($ownerId) : null;
+    }
+
+    /**
+     * Toko yang masa aktifnya (trial atau langganan, sesuai paketnya) berakhir di rentang ini.
+     *
+     * @param  Builder<Tenant>  $query
+     */
+    public function scopeAccessEndsBetween(Builder $query, Carbon $from, Carbon $until): void
+    {
+        $query->where(fn (Builder $query) => $query
+            ->where(fn (Builder $trial) => $trial->where('plan', self::PLAN_TRIAL)->whereBetween('trial_ends_at', [$from, $until]))
+            ->orWhere(fn (Builder $paid) => $paid->where('plan', '!=', self::PLAN_TRIAL)->whereBetween('subscription_ends_at', [$from, $until])));
+    }
+
+    /**
+     * @param  Builder<Tenant>  $query
+     */
+    public function scopeExpired(Builder $query): void
+    {
+        $query->where(fn (Builder $query) => $query
+            ->where(fn (Builder $trial) => $trial->where('plan', self::PLAN_TRIAL)->where('trial_ends_at', '<', now()))
+            ->orWhere(fn (Builder $paid) => $paid->where('plan', '!=', self::PLAN_TRIAL)->where('subscription_ends_at', '<', now())));
     }
 
     public static function uniqueSlug(string $name): string
@@ -119,7 +143,7 @@ class Tenant extends Model
 
     public function planLabel(): string
     {
-        return config("saas.plans.{$this->plan}.label", Str::title($this->plan));
+        return SaasPlans::label($this->plan);
     }
 
     /**
@@ -127,7 +151,7 @@ class Tenant extends Model
      */
     public function limit(string $resource): ?int
     {
-        return config("saas.plans.{$this->plan}.max_{$resource}");
+        return SaasPlans::find($this->plan)["max_{$resource}"] ?? null;
     }
 
     protected function casts(): array

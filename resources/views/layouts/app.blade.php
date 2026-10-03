@@ -21,46 +21,8 @@
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
         <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
-        <!-- Theme Initialization Script: run before DOM render to prevent FOUC / flicker -->
-        <script>
-            (function() {
-                try {
-                    var theme = localStorage.getItem('theme');
-                    if (theme === 'light') {
-                        document.documentElement.classList.add('light');
-                        document.documentElement.classList.remove('dark');
-                        document.cookie = 'theme=light; path=/; max-age=31536000; SameSite=Lax';
-                    } else if (theme === 'dark') {
-                        document.documentElement.classList.add('dark');
-                        document.documentElement.classList.remove('light');
-                        document.cookie = 'theme=dark; path=/; max-age=31536000; SameSite=Lax';
-                    }
-                } catch (e) {}
-            })();
-
-            // The sidebar is re-rendered on every wire:navigate; setting its width class here (not in Alpine init)
-            // keeps it from animating from the default width and shifting the page on each menu change.
-            (function() {
-                function applySidebarState() {
-                    var collapsed = window.innerWidth < 1280;
-                    try {
-                        var pref = localStorage.getItem('sidebar-collapsed');
-                        if (pref !== null) collapsed = pref === 'true';
-                    } catch (e) {}
-                    document.documentElement.classList.toggle('sidebar-collapsed', collapsed);
-                }
-
-                applySidebarState();
-
-                // wire:navigate copies the server-rendered <html> attributes, which drops this class.
-                if (!window.__sidebarStateHooked) {
-                    window.__sidebarStateHooked = true;
-                    document.addEventListener('livewire:navigating', function(e) {
-                        e.detail.onSwap(applySidebarState);
-                    });
-                }
-            })();
-        </script>
+        <script src="{{ asset('js/theme-init.js') }}?v={{ filemtime(public_path('js/theme-init.js')) }}"></script>
+        <script src="{{ asset('js/sidebar-init.js') }}?v={{ filemtime(public_path('js/sidebar-init.js')) }}"></script>
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
     <body class="h-full font-sans antialiased bg-slate-950 text-slate-100 md:overflow-hidden">

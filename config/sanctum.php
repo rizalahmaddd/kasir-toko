@@ -50,7 +50,14 @@ return [
     |
     */
 
-    'expiration' => null,
+    'expiration' => env('SANCTUM_EXPIRATION') ? (int) env('SANCTUM_EXPIRATION') : null,
+
+    /*
+    | Token aplikasi mobile ditolak kalau tidak dipakai selama sekian hari (dihitung dari
+    | last_used_at), jadi HP yang hilang atau tidak dipakai lagi tidak menyimpan akses selamanya.
+    | Kosongkan (0) untuk mematikan.
+    */
+    'idle_days' => (int) env('SANCTUM_IDLE_DAYS', 30),
 
     /*
     |--------------------------------------------------------------------------

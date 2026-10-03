@@ -21,23 +21,7 @@
         <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
         <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 
-        <!-- Theme Initialization Script: run before DOM render to prevent FOUC / flicker -->
-        <script>
-            (function() {
-                try {
-                    var theme = localStorage.getItem('theme');
-                    if (theme === 'light') {
-                        document.documentElement.classList.add('light');
-                        document.documentElement.classList.remove('dark');
-                        document.cookie = 'theme=light; path=/; max-age=31536000; SameSite=Lax';
-                    } else if (theme === 'dark') {
-                        document.documentElement.classList.add('dark');
-                        document.documentElement.classList.remove('light');
-                        document.cookie = 'theme=dark; path=/; max-age=31536000; SameSite=Lax';
-                    }
-                } catch (e) {}
-            })();
-        </script>
+        <script src="{{ asset('js/theme-init.js') }}?v={{ filemtime(public_path('js/theme-init.js')) }}"></script>
         @vite(['resources/css/app.css', 'resources/js/app.js'])
     </head>
     <body class="h-full font-sans antialiased bg-slate-950 text-slate-100 overflow-hidden">

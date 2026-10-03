@@ -366,6 +366,11 @@ function posCashier(config) {
                 return;
             }
 
+            if (this.config.allowNegative && product.track && (product.stock === null || product.stock <= 0 || (current + 1) > product.stock)) {
+                const curStock = product.stock !== null ? quantity(product.stock) : '0';
+                notify(`Stok ${product.name} habis/minus (${curStock}). Tetap ditambahkan ke keranjang.`, 'warning');
+            }
+
             if (line) {
                 line.quantity = current + 1;
                 line.price = product.price;
@@ -392,6 +397,10 @@ function posCashier(config) {
         increment(line) {
             const next = Number(line.quantity) + 1;
             if (this.stockAllows(line, next)) {
+                if (this.config.allowNegative && line.track && (line.stock === null || line.stock <= 0 || next > line.stock)) {
+                    const curStock = line.stock !== null ? quantity(line.stock) : '0';
+                    notify(`Stok ${line.name} habis/minus (${curStock}).`, 'warning');
+                }
                 line.quantity = next;
             }
         },

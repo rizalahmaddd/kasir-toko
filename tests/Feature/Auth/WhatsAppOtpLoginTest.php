@@ -5,6 +5,7 @@ use App\Services\FonnteService;
 use App\Services\WhatsAppOtpService;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Volt\Volt;
 
 test('whatsapp login tab can be rendered', function () {
@@ -35,7 +36,7 @@ test('users can request whatsapp otp with registered phone number', function () 
     $component
         ->assertHasNoErrors()
         ->assertSet('otpStep', 2)
-        ->assertSet('otpUserId', $user->id)
+        ->assertSet('otpChallenge', (string) $user->id)
         ->assertSee('0812 •••• 7890');
 
     expect(Cache::has("wa_otp_{$user->id}"))->toBeTrue();
@@ -60,34 +61,46 @@ test('users can request whatsapp otp using their username or email', function ()
     $component
         ->assertHasNoErrors()
         ->assertSet('otpStep', 2)
-        ->assertSet('otpUserId', $user->id);
+        ->assertSet('otpChallenge', (string) $user->id);
 });
 
-test('requesting otp fails when account is not found', function () {
+test('requesting otp for an unknown account looks the same as for a registered one', function () {
+    Http::fake();
+
     $component = Volt::test('pages.auth.login')
         ->call('setLoginMode', 'whatsapp')
         ->set('waIdentifier', 'tidak.ada@example.test')
-        ->call('sendOtp');
+        ->call('sendOtp')
+        ->assertHasNoErrors()
+        ->assertSet('otpStep', 2)
+        ->set('otp', '123456')
+        ->call('verifyOtp')
+        ->assertHasErrors(['otp']);
 
-    $component
-        ->assertHasErrors(['waIdentifier'])
-        ->assertSet('otpStep', 1);
+    expect($component->errors()->first('otp'))->toBe('Kode OTP salah. Sisa kesempatan: 4 kali.');
+
+    $component->call('backToOtpIdentifier')->call('sendOtp')->assertHasErrors(['waIdentifier']);
+
+    Http::assertNothingSent();
+    $this->assertGuest();
 });
 
-test('requesting otp fails when user has no registered phone number', function () {
+test('requesting otp for an account without a phone number sends nothing and reveals nothing', function () {
+    Http::fake();
     User::factory()->create([
         'username' => 'tanpa.hp',
         'phone' => null,
     ]);
 
-    $component = Volt::test('pages.auth.login')
+    Volt::test('pages.auth.login')
         ->call('setLoginMode', 'whatsapp')
         ->set('waIdentifier', 'tanpa.hp')
-        ->call('sendOtp');
+        ->call('sendOtp')
+        ->assertHasNoErrors()
+        ->assertSet('otpStep', 2)
+        ->assertSet('maskedPhone', 'nomor WhatsApp akun ini');
 
-    $component
-        ->assertHasErrors(['waIdentifier'])
-        ->assertSet('otpStep', 1);
+    Http::assertNothingSent();
 });
 
 test('users are rate-limited on resending otp within cooldown period', function () {
@@ -159,12 +172,17 @@ test('users cannot authenticate with wrong otp', function () {
 });
 
 test('users cannot authenticate with expired or non-existent otp', function () {
-    $user = User::factory()->create();
+    $user = User::factory()->create(['phone' => '081234567890']);
+    Http::fake(['https://api.fonnte.com/send' => Http::response(['status' => true], 200)]);
 
     $component = Volt::test('pages.auth.login')
         ->call('setLoginMode', 'whatsapp')
-        ->set('otpUserId', $user->id)
-        ->set('otpStep', 2)
+        ->set('waIdentifier', '081234567890')
+        ->call('sendOtp');
+
+    Cache::forget("wa_otp_{$user->id}");
+
+    $component
         ->set('otp', '123456')
         ->call('verifyOtp');
 
@@ -235,4 +253,27 @@ test('a new otp gets a fresh set of attempts after the previous one ran out', fu
     $otp->sendOtp('081222333444');
 
     expect($otp->verifyOtp($user->id, '123456')->is($user))->toBeTrue();
+});
+
+test('the otp user cannot be swapped from the browser', function () {
+    $victim = User::factory()->create();
+
+    Volt::test('pages.auth.login')
+        ->call('setLoginMode', 'whatsapp')
+        ->set('otpChallenge', (string) $victim->id);
+})->throws(CannotUpdateLockedPropertyException::class);
+
+test('one address cannot request otp codes without limit', function () {
+    Http::fake(['https://api.fonnte.com/send' => Http::response(['status' => true], 200)]);
+    $users = User::factory()->count(6)->sequence(fn ($sequence) => ['phone' => '08123456780'.$sequence->index])->create();
+
+    $component = Volt::test('pages.auth.login')->call('setLoginMode', 'whatsapp');
+
+    foreach ($users->take(5) as $user) {
+        $component->set('waIdentifier', $user->phone)->call('sendOtp')->assertHasNoErrors();
+    }
+
+    $component->set('waIdentifier', $users->last()->phone)->call('sendOtp')->assertHasErrors(['waIdentifier']);
+
+    expect(Cache::has("wa_otp_{$users->last()->id}"))->toBeFalse();
 });

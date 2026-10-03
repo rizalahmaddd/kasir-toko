@@ -34,29 +34,21 @@ class WhatsAppOtpService
     }
 
     /**
-     * Kirim kode OTP WhatsApp ke pengguna.
+     * Kirim kode OTP WhatsApp ke pengguna. Respons untuk identitas yang tidak terdaftar (atau
+     * akun tanpa nomor HP) dibuat sama persis dengan yang terdaftar, termasuk cooldown dan sisa
+     * percobaan, supaya form ini tidak bisa dipakai menebak akun mana yang ada.
      *
-     * @return array{user_id: int, masked_phone: string, cooldown_seconds: int}
+     * @return array{challenge: string, masked_phone: string, cooldown_seconds: int}
      *
      * @throws ValidationException
      */
     public function sendOtp(string $identifier): array
     {
         $user = $this->findUser($identifier);
+        $canReceive = $user !== null && filled($user->phone);
+        $challenge = $canReceive ? (string) $user->id : 'x'.hash('sha256', Str::lower(trim($identifier)));
 
-        if (! $user) {
-            throw ValidationException::withMessages([
-                'waIdentifier' => 'Akun dengan identitas tersebut tidak ditemukan di sistem.',
-            ]);
-        }
-
-        if (blank($user->phone)) {
-            throw ValidationException::withMessages([
-                'waIdentifier' => 'Akun ini belum memiliki nomor WhatsApp terdaftar. Silakan masuk menggunakan password.',
-            ]);
-        }
-
-        $cooldownKey = "wa_otp_cooldown_{$user->id}";
+        $cooldownKey = "wa_otp_cooldown_{$challenge}";
         if (Cache::has($cooldownKey)) {
             $expiresAt = (int) Cache::get($cooldownKey);
             $remaining = max(1, $expiresAt - now()->timestamp);
@@ -66,42 +58,38 @@ class WhatsAppOtpService
             ]);
         }
 
-        // Buat 6-digit angka OTP (di environment testing gunakan '123456')
-        $otp = app()->environment('testing')
-            ? '123456'
-            : str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT);
+        // Akun palsu menyimpan hash string acak, jadi tidak ada kode 6 digit yang bisa cocok.
+        $otp = match (true) {
+            ! $canReceive => Str::random(32),
+            app()->environment('testing') => '123456',
+            default => str_pad((string) random_int(0, 999999), 6, '0', STR_PAD_LEFT),
+        };
 
-        // Simpan hash OTP di cache selama 5 menit
-        Cache::put("wa_otp_{$user->id}", [
-            'hash' => Hash::make($otp),
-            'phone' => $user->phone,
-        ], now()->addMinutes(5));
-        Cache::forget("wa_otp_fails_{$user->id}");
-
-        // Set cooldown 60 detik
+        Cache::put("wa_otp_{$challenge}", ['hash' => Hash::make($otp)], now()->addMinutes(5));
+        Cache::forget("wa_otp_fails_{$challenge}");
         Cache::put($cooldownKey, now()->addSeconds(60)->timestamp, now()->addSeconds(60));
 
-        // Format pesan WhatsApp
-        $appName = Branding::appName();
-        $message = "*{$appName}*\n".
-            "Kode verifikasi (OTP) login Anda adalah: *{$otp}*\n\n".
-            'Kode ini berlaku selama 5 menit. Demi keamanan, JANGAN bagikan kode ini kepada siapa pun.';
+        if ($canReceive) {
+            $appName = Branding::appName();
+            $message = "*{$appName}*\n".
+                "Kode verifikasi (OTP) login Anda adalah: *{$otp}*\n\n".
+                'Kode ini berlaku selama 5 menit. Demi keamanan, JANGAN bagikan kode ini kepada siapa pun.';
 
-        $sendResult = $this->fonnteService->send($user->phone, $message);
+            $sendResult = $this->fonnteService->send($user->phone, $message);
 
-        if (! ($sendResult['status'] ?? false)) {
-            // Batalkan simpan OTP dan cooldown jika gagal terkirim
-            Cache::forget("wa_otp_{$user->id}");
-            Cache::forget($cooldownKey);
+            if (! ($sendResult['status'] ?? false)) {
+                Cache::forget("wa_otp_{$challenge}");
+                Cache::forget($cooldownKey);
 
-            throw ValidationException::withMessages([
-                'waIdentifier' => $sendResult['message'] ?? 'Gagal mengirim kode OTP ke WhatsApp. Pastikan perangkat Fonnte terhubung.',
-            ]);
+                throw ValidationException::withMessages([
+                    'waIdentifier' => $sendResult['message'] ?? 'Gagal mengirim kode OTP ke WhatsApp. Pastikan perangkat Fonnte terhubung.',
+                ]);
+            }
         }
 
         return [
-            'user_id' => $user->id,
-            'masked_phone' => self::maskPhone($user->phone),
+            'challenge' => $challenge,
+            'masked_phone' => self::maskIdentifier($identifier),
             'cooldown_seconds' => 60,
         ];
     }
@@ -111,10 +99,10 @@ class WhatsAppOtpService
      *
      * @throws ValidationException
      */
-    public function verifyOtp(int $userId, string $otp): User
+    public function verifyOtp(int|string $challenge, string $otp): User
     {
-        $cacheKey = "wa_otp_{$userId}";
-        $failsKey = "wa_otp_fails_{$userId}";
+        $cacheKey = "wa_otp_{$challenge}";
+        $failsKey = "wa_otp_fails_{$challenge}";
 
         $otpData = Cache::get($cacheKey);
 
@@ -145,26 +133,36 @@ class WhatsAppOtpService
             ]);
         }
 
-        // OTP valid: bersihkan cache
         Cache::forget($cacheKey);
         Cache::forget($failsKey);
-        Cache::forget("wa_otp_cooldown_{$userId}");
+        Cache::forget("wa_otp_cooldown_{$challenge}");
 
-        return User::findOrFail($userId);
+        return User::findOrFail((int) $challenge);
     }
 
     /**
      * Cek sisa detik cooldown pengiriman ulang.
      */
-    public function getCooldownRemaining(int $userId): int
+    public function getCooldownRemaining(int|string $challenge): int
     {
-        $cooldownKey = "wa_otp_cooldown_{$userId}";
+        $cooldownKey = "wa_otp_cooldown_{$challenge}";
 
         if (! Cache::has($cooldownKey)) {
             return 0;
         }
 
         return max(0, (int) Cache::get($cooldownKey) - now()->timestamp);
+    }
+
+    /**
+     * Yang ditampilkan sebagai tujuan OTP. Diambil dari isian pengguna sendiri, bukan dari data
+     * akun, supaya tidak membocorkan nomor milik username/email yang dicoba.
+     */
+    public static function maskIdentifier(string $identifier): string
+    {
+        $input = trim($identifier);
+
+        return preg_match('/^\+?[\d\s\-()]{8,}$/', $input) ? self::maskPhone(User::normalizePhone($input)) : 'nomor WhatsApp akun ini';
     }
 
     /**

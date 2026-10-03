@@ -5,6 +5,7 @@ namespace Tests\Feature\Auth;
 use App\Models\User;
 use Illuminate\Auth\Notifications\ResetPassword;
 use Illuminate\Support\Facades\Notification;
+use Illuminate\Support\Facades\Password;
 use Livewire\Volt\Volt;
 
 test('reset password link screen can be rendered', function () {
@@ -25,6 +26,19 @@ test('reset password link can be requested', function () {
         ->call('sendPasswordResetLink');
 
     Notification::assertSentTo($user, ResetPassword::class);
+});
+
+test('an unknown email gets the same answer as a registered one', function () {
+    Notification::fake();
+
+    Volt::test('pages.auth.forgot-password')
+        ->set('email', 'tidak.terdaftar@example.test')
+        ->call('sendPasswordResetLink')
+        ->assertHasNoErrors()
+        ->assertSet('email', '')
+        ->assertSee(__(Password::RESET_LINK_SENT));
+
+    Notification::assertNothingSent();
 });
 
 test('reset password screen can be rendered', function () {

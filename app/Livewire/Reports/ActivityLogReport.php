@@ -47,6 +47,7 @@ class ActivityLogReport extends Component
         AuditTrail::LOG_NAME => 'Perubahan Data',
         LogAuthenticationActivity::LOG_NAME => 'Login & Sesi',
         'export' => 'Ekspor & Unduhan',
+        'platform' => 'Pengelolaan Layanan',
     ];
 
     /**
@@ -82,7 +83,7 @@ class ActivityLogReport extends Component
 
     public function mount(): void
     {
-        abort_unless(Auth::user()->can('viewAny', Activity::class), 403);
+        $this->authorizeView();
         $this->sortField = 'created_at';
         $this->sortDirection = 'desc';
     }
@@ -140,22 +141,35 @@ class ActivityLogReport extends Component
     #[Computed]
     public function selectedActivity(): ?Activity
     {
-        return $this->selectedActivityId ? Activity::with('causer', 'subject')->find($this->selectedActivityId) : null;
+        return $this->selectedActivityId ? $this->baseQuery()->with('causer', 'subject')->find($this->selectedActivityId) : null;
     }
 
     #[Computed]
     public function causerOptions(): array
     {
         return User::query()
-            ->whereIn('id', Activity::query()->where('causer_type', (new User)->getMorphClass())->select('causer_id')->distinct())
+            ->whereIn('id', $this->baseQuery()->where('causer_type', (new User)->getMorphClass())->select('causer_id')->distinct())
             ->orderBy('name')
             ->pluck('name', 'id')
             ->all();
     }
 
+    protected function authorizeView(): void
+    {
+        abort_unless(Auth::user()->can('viewAny', Activity::class), 403);
+    }
+
+    /**
+     * Titik awal semua query log; halaman turunan mempersempitnya (mis. log panel platform).
+     */
+    protected function baseQuery(): Builder
+    {
+        return Activity::query();
+    }
+
     private function filteredQuery(): Builder
     {
-        $query = Activity::query()
+        $query = $this->baseQuery()
             ->with('causer', 'subject')
             ->when(! $this->isTracing(), fn (Builder $query) => $query
                 ->where('created_at', '>=', Carbon::parse($this->from)->startOfDay())

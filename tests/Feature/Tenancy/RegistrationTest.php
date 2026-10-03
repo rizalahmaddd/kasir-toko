@@ -3,6 +3,7 @@
 use App\Models\Tenant;
 use App\Models\User;
 use App\Support\CurrentTenant;
+use Illuminate\Support\Facades\Http;
 use Livewire\Volt\Volt;
 use Spatie\Permission\Models\Role;
 
@@ -67,4 +68,24 @@ it('registers from the web page and signs the owner in to onboarding', function 
 it('links to the registration page from the login page', function () {
     $this->get(route('login'))->assertOk()->assertSee(route('register'));
     $this->get(route('register'))->assertOk()->assertSee('Daftar Toko Baru');
+});
+
+it('asks for the Turnstile check on web sign-up once it is configured', function () {
+    config(['services.turnstile.site_key' => 'site-key', 'services.turnstile.secret_key' => 'secret-key']);
+    Http::fake(['challenges.cloudflare.com/*' => Http::sequence()
+        ->push(['success' => false])
+        ->push(['success' => true])]);
+    auth()->logout();
+    app(CurrentTenant::class)->set(null);
+
+    $this->get(route('register'))->assertOk()->assertSee('window.turnstile.render', false);
+
+    $page = Volt::test('pages.auth.register')->set(registrationPayload());
+
+    $page->call('register')->assertHasErrors(['captchaToken']);
+    $page->set('captchaToken', 'token-palsu')->call('register')->assertHasErrors(['captchaToken']);
+    $page->set('captchaToken', 'token-valid')->call('register')->assertHasNoErrors()->assertRedirect(route('onboarding', absolute: false));
+
+    expect(Tenant::query()->where('name', 'Toko Baru Jaya')->exists())->toBeTrue();
+    Http::assertSentCount(2);
 });

@@ -44,6 +44,21 @@ it('logs in with a WhatsApp OTP', function () {
         ->assertJsonPath('data.user.username', 'budi');
 });
 
+it('answers an otp request for an unknown login like a registered one', function () {
+    Http::fake();
+
+    $challenge = $this->postJson('/api/v1/auth/otp/send', ['login' => 'tidak.ada'])
+        ->assertOk()
+        ->assertJsonStructure(['data' => ['otp_token', 'masked_phone', 'cooldown_seconds']])
+        ->json('data');
+
+    $this->postJson('/api/v1/auth/otp/verify', ['otp_token' => $challenge['otp_token'], 'otp' => '123456', 'device_name' => 'x'])
+        ->assertUnprocessable()
+        ->assertJsonValidationErrors('otp');
+
+    Http::assertNothingSent();
+});
+
 it('rejects a tampered otp token', function () {
     $this->postJson('/api/v1/auth/otp/verify', ['otp_token' => 'not-encrypted', 'otp' => '123456', 'device_name' => 'x'])
         ->assertUnprocessable()
@@ -85,4 +100,18 @@ it('changes the password after checking the current one', function () {
 
     $this->putJson('/api/v1/auth/password', ['current_password' => 'old-password', 'password' => 'new-password-123', 'password_confirmation' => 'new-password-123'])
         ->assertNoContent();
+});
+
+it('rejects a mobile token that has not been used for longer than the idle limit', function () {
+    config(['sanctum.idle_days' => 30]);
+    $user = User::factory()->create();
+    $token = $user->createToken('hp');
+    $token->accessToken->forceFill(['last_used_at' => now()->subDays(31)])->save();
+
+    $this->withToken($token->plainTextToken)->getJson('/api/v1/auth/me')->assertUnauthorized();
+
+    $token->accessToken->forceFill(['last_used_at' => now()->subDays(29)])->save();
+    $this->app['auth']->forgetGuards();
+
+    $this->withToken($token->plainTextToken)->getJson('/api/v1/auth/me')->assertOk();
 });

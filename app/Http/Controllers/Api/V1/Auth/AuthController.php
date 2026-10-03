@@ -71,15 +71,16 @@ class AuthController extends Controller
     /**
      * Kirim OTP WhatsApp.
      *
-     * Mengirim kode 6 digit ke nomor WhatsApp akun. Simpan `otp_token` dari respons untuk
-     * langkah verifikasi. Kode berlaku 5 menit; kirim ulang baru boleh setelah `cooldown_seconds`.
+     * Mengirim kode 6 digit ke nomor WhatsApp akun. Respons sama untuk login yang tidak terdaftar
+     * (tanpa pesan terkirim), jadi tampilkan "kalau akun terdaftar, kode dikirim". Simpan
+     * `otp_token` dari respons untuk langkah verifikasi. Kode berlaku 5 menit; kirim ulang baru boleh setelah `cooldown_seconds`.
      */
     public function sendOtp(SendOtpRequest $request, WhatsAppOtpService $otp): OtpChallengeResource
     {
         $result = $this->withLoginErrorKey(fn () => $otp->sendOtp($request->string('login')));
 
         return new OtpChallengeResource([
-            'otp_token' => Crypt::encryptString((string) $result['user_id']),
+            'otp_token' => Crypt::encryptString($result['challenge']),
             'masked_phone' => $result['masked_phone'],
             'cooldown_seconds' => $result['cooldown_seconds'],
         ]);
@@ -94,12 +95,12 @@ class AuthController extends Controller
     public function verifyOtp(VerifyOtpRequest $request, WhatsAppOtpService $otp): TokenResource
     {
         try {
-            $userId = (int) Crypt::decryptString((string) $request->validated('otp_token'));
+            $challenge = Crypt::decryptString((string) $request->validated('otp_token'));
         } catch (DecryptException) {
             throw ValidationException::withMessages(['otp_token' => 'Sesi OTP tidak valid. Silakan minta kode baru.']);
         }
 
-        $user = $otp->verifyOtp($userId, $request->string('otp'));
+        $user = $otp->verifyOtp($challenge, $request->string('otp'));
 
         return $this->issueToken($user, $request->string('device_name'));
     }

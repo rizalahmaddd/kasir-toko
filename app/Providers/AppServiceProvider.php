@@ -23,6 +23,8 @@ use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\ServiceProvider;
+use Laravel\Sanctum\PersonalAccessToken;
+use Laravel\Sanctum\Sanctum;
 use Livewire\Livewire;
 use Spatie\Activitylog\Models\Activity;
 use Spatie\Activitylog\Support\CauserResolver;
@@ -94,6 +96,13 @@ class AppServiceProvider extends ServiceProvider
         // Only superadmin passes, through Gate::before above.
         Gate::define('view-api-docs', fn ($user) => false);
         Gate::define('manage-platform', fn (User $user) => $user->isPlatformAdmin());
+
+        // Token mobile yang lama tidak dipakai ditolak (config sanctum.idle_days), dihitung dari last_used_at.
+        Sanctum::authenticateAccessTokensUsing(function (PersonalAccessToken $token, bool $isValid): bool {
+            $idleDays = (int) config('sanctum.idle_days');
+
+            return $isValid && ($idleDays === 0 || ($token->last_used_at ?? $token->created_at)->gte(now()->subDays($idleDays)));
+        });
 
         RateLimiter::for('display', fn (Request $request) => Limit::perMinute(300)->by($request->user()?->id ?: $request->ip()));
         RateLimiter::for('api', fn (Request $request) => Limit::perMinute(120)->by($request->user()?->id ?: $request->ip()));

@@ -24,7 +24,7 @@
             </p>
         </div>
         <div class="flex flex-wrap gap-2">
-            <a href="{{ route('shifts.print', $cashShift) }}" target="_blank" onclick="window.open(this.href, '_blank'); return false;" class="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700 text-xs font-semibold">
+            <a href="{{ route('shifts.print', $cashShift) }}" target="_blank" x-on:click.prevent="window.open($el.href, '_blank')" class="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700 text-xs font-semibold">
                 <i data-lucide="printer" class="w-4 h-4"></i> Cetak Rekap
             </a>
             @if ($this->canOperate())

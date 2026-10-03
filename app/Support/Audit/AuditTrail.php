@@ -4,6 +4,7 @@ namespace App\Support\Audit;
 
 use App\Models\Customer;
 use App\Models\Setting;
+use App\Models\Tenant;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Str;
@@ -46,6 +47,10 @@ class AuditTrail
         'lockout' => 'Login Diblokir',
         'password_reset' => 'Reset Password',
         'exported' => 'Ekspor',
+        'extend' => 'Perpanjangan',
+        'update' => 'Ubah Langganan',
+        'status' => 'Ubah Status',
+        'sessions_revoked' => 'Sesi Diputus',
     ];
 
     /**
@@ -56,6 +61,7 @@ class AuditTrail
         Setting::class => 'Pengaturan',
         User::class => 'Pengguna',
         Role::class => 'Peran',
+        Tenant::class => 'Toko',
     ];
 
     /**

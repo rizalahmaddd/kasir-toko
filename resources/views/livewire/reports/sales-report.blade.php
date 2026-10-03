@@ -38,7 +38,7 @@
             <x-table.export-button action="export" label="Ekspor Data" />
             <button
                 type="button"
-                onclick="window.print()"
+                x-on:click="window.print()"
                 class="inline-flex items-center gap-1.5 h-10 sm:h-[38px] px-3 text-xs font-semibold rounded-lg border border-slate-700/80 hover:border-slate-600 bg-slate-900 hover:bg-slate-800 text-slate-200 hover:text-white transition shadow-sm cursor-pointer"
                 title="Cetak ringkasan halaman laporan ini"
             >
@@ -670,7 +670,7 @@
                                         <a
                                             href="{{ route('pos.receipt', $sale) }}"
                                             target="_blank"
-                                            onclick="window.open(this.href, '_blank', 'width=420,height=600'); return false;"
+                                            x-on:click.prevent="window.open($el.href, '_blank', 'width=420,height=600')"
                                             title="Cetak struk nota"
                                             aria-label="Cetak struk nota {{ $sale->number }}"
                                             class="inline-flex items-center justify-center w-8 h-8 rounded-lg text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition"
@@ -981,7 +981,7 @@
                     <a
                         href="{{ route('pos.receipt', $selectedSale) }}"
                         target="_blank"
-                        onclick="window.open(this.href, '_blank', 'width=420,height=600'); return false;"
+                        x-on:click.prevent="window.open($el.href, '_blank', 'width=420,height=600')"
                         class="inline-flex items-center justify-center gap-2 h-10 px-4 text-xs font-semibold rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white shadow-sm transition"
                     >
                         <i data-lucide="printer" class="w-4 h-4"></i>

@@ -1,8 +1,11 @@
 <?php
 
 use App\Http\Controllers\BackupDownloadController;
+use App\Http\Controllers\PlatformTenantExportController;
+use App\Livewire\Platform\ActivityLog;
 use App\Livewire\Platform\Admins;
 use App\Livewire\Platform\Dashboard;
+use App\Livewire\Platform\Payments;
 use App\Livewire\Platform\ServiceSettings;
 use App\Livewire\Platform\Tenants;
 use App\Livewire\Platform\TenantShow;
@@ -14,6 +17,9 @@ Route::middleware(['auth', 'verified', 'can:manage-platform'])->prefix('platform
     Route::get('/', Dashboard::class)->name('dashboard');
     Route::get('toko', Tenants::class)->name('tenants');
     Route::get('toko/{tenant}', TenantShow::class)->name('tenants.show');
+    Route::get('toko/{tenant}/ekspor', PlatformTenantExportController::class)->middleware('throttle:5,1')->name('tenants.export');
+    Route::get('pembayaran', Payments::class)->name('payments');
+    Route::get('log-aktivitas', ActivityLog::class)->name('activity-log');
     Route::get('admin', Admins::class)->name('admins');
     Route::get('pengaturan', ServiceSettings::class)->name('settings');
     Route::get('backup', Backups::class)->name('backups');

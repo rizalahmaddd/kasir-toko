@@ -5,12 +5,14 @@ use App\Http\Middleware\EnsureFeatureEnabled;
 use App\Http\Middleware\EnsureStoreOnboarded;
 use App\Http\Middleware\EnsureTenantAccess;
 use App\Http\Middleware\IdentifyTenant;
+use App\Http\Middleware\SecurityHeaders;
 use App\Services\Pos\PosException;
 use Illuminate\Database\Eloquent\ModelNotFoundException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\Routing\Middleware\SubstituteBindings;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 return Application::configure(basePath: dirname(__DIR__))
@@ -28,6 +30,7 @@ return Application::configure(basePath: dirname(__DIR__))
             at: '*',
             headers: Request::HEADER_X_FORWARDED_FOR | Request::HEADER_X_FORWARDED_PORT | Request::HEADER_X_FORWARDED_PROTO,
         );
+        $middleware->append(SecurityHeaders::class);
         $middleware->encryptCookies(except: [
             'theme',
         ]);
@@ -44,6 +47,9 @@ return Application::configure(basePath: dirname(__DIR__))
             IdentifyTenant::class.':sanctum',
             EnsureTenantAccess::class.':sanctum',
         ]);
+        // Route model binding must run with the tenant scope active; appended group middleware
+        // otherwise runs after SubstituteBindings and {sale}/{product} resolve across shops.
+        $middleware->prependToPriorityList(before: SubstituteBindings::class, prepend: IdentifyTenant::class);
     })
     ->withExceptions(function (Exceptions $exceptions): void {
         $exceptions->shouldRenderJsonWhen(

@@ -86,7 +86,7 @@ class TenantSubscriptionManager
      */
     private function log(Tenant $tenant, string $action, array $before, ?int $amount, ?string $note): void
     {
-        TenantSubscriptionLog::query()->create([
+        $log = TenantSubscriptionLog::query()->create([
             'tenant_id' => $tenant->id,
             'user_id' => Auth::id(),
             'action' => $action,
@@ -99,5 +99,9 @@ class TenantSubscriptionManager
             'amount' => $amount,
             'note' => filled($note) ? trim($note) : null,
         ]);
+
+        activity('platform')->performedOn($tenant)->event($action)
+            ->withProperties(['old' => $before, 'attributes' => $this->snapshot($tenant), 'amount' => $amount])
+            ->log("Langganan {$tenant->name}: {$log->actionLabel()}.");
     }
 }

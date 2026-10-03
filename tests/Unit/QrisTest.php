@@ -55,3 +55,16 @@ test('the qris payload is read back from an uploaded image', function () {
 
     @unlink($path);
 });
+
+test('the qris payload is read from a full-resolution camera photo', function () {
+    $qr = imagecreatefromstring((new QRCode(new QROptions(['outputInterface' => QRGdImagePNG::class, 'outputBase64' => false, 'scale' => 30])))->render(staticQris()));
+    $photo = imagecreatetruecolor(3000, 4000);
+    imagefill($photo, 0, 0, imagecolorallocate($photo, 255, 255, 255));
+    imagecopy($photo, $qr, 400, 900, 0, 0, imagesx($qr), imagesy($qr));
+    $path = tempnam(sys_get_temp_dir(), 'qris').'.jpg';
+    imagejpeg($photo, $path, 90);
+
+    expect(Qris::readImage($path))->toBe(staticQris());
+
+    @unlink($path);
+});

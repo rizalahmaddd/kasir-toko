@@ -3,12 +3,20 @@
         description="Toko yang terdaftar di layanan. Atur paket, masa aktif, dan status toko dari sini."
         search-placeholder="Cari nama atau slug toko..."
         :can-manage="false"
+        :can-export="true"
     >
         <x-slot:filters>
-            <x-select id="statusFilter" wire:model.live="statusFilter" variant="filter">
-                <option value="">Semua status</option>
-                <option value="{{ \App\Models\Tenant::STATUS_ACTIVE }}">Aktif</option>
-                <option value="{{ \App\Models\Tenant::STATUS_SUSPENDED }}">Nonaktif</option>
+            <x-select id="planFilter" wire:model.live="planFilter" variant="filter" aria-label="Filter paket">
+                <option value="">Semua paket</option>
+                @foreach ($plans as $value => $label)
+                    <option value="{{ $value }}">{{ $label }}</option>
+                @endforeach
+            </x-select>
+            <x-select id="statusFilter" wire:model.live="statusFilter" variant="filter" aria-label="Filter kondisi toko">
+                <option value="">Semua kondisi</option>
+                @foreach ($statusFilters as $value => $label)
+                    <option value="{{ $value }}">{{ $label }}</option>
+                @endforeach
             </x-select>
         </x-slot:filters>
     </x-list-toolbar>
@@ -17,8 +25,8 @@
         <div class="bg-slate-900/80 rounded-xl border border-slate-800/80 overflow-hidden">
             <x-empty-state
                 icon="store"
-                title="{{ $search || $statusFilter ? 'Tidak ada toko yang cocok' : 'Belum ada toko' }}"
-                description="{{ $search || $statusFilter ? 'Coba kata kunci atau filter lain.' : 'Toko muncul di sini setelah pemiliknya mendaftar.' }}"
+                title="{{ $search || $statusFilter || $planFilter ? 'Tidak ada toko yang cocok' : 'Belum ada toko' }}"
+                description="{{ $search || $statusFilter || $planFilter ? 'Coba kata kunci atau filter lain.' : 'Toko muncul di sini setelah pemiliknya mendaftar.' }}"
             />
         </div>
     @else
