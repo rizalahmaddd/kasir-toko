@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\PaymentMethod;
 use App\Enums\StoreType;
 use App\Models\Category;
 use App\Models\Product;
@@ -66,7 +67,7 @@ class StorePresetApplier
                     }
                     if (array_key_exists('payment_methods', $customSettings) && is_array($customSettings['payment_methods'])) {
                         $settings['pos.payment_methods'] = json_encode(array_values(array_unique([
-                            \App\Enums\PaymentMethod::Cash->value,
+                            PaymentMethod::Cash->value,
                             ...$customSettings['payment_methods'],
                         ])));
                     }
@@ -186,7 +187,9 @@ class StorePresetApplier
         if ($selectedCategories !== null) {
             foreach ($selectedCategories as $catName) {
                 $catTrimmed = trim((string) $catName);
-                if ($catTrimmed === '') continue;
+                if ($catTrimmed === '') {
+                    continue;
+                }
                 $exists = Category::query()->where('name', $catTrimmed)->exists();
                 if (! $exists) {
                     Category::query()->create([

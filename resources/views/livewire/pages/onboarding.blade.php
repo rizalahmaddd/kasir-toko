@@ -252,15 +252,15 @@ new #[Layout('layouts.app', ['heading' => 'Persiapan Toko'])] #[Title('Persiapan
                             <i data-lucide="tags" class="w-4 h-4 text-emerald-400"></i> Kategori ({{ count($selectedCategories) }} dari {{ count($categories) }} dipilih)
                         </h2>
                         <div class="flex items-center gap-2 text-xs">
-                            <button type="button" wire:click="selectAllCategories" class="text-emerald-400 hover:underline">Pilih semua</button>
+                            <x-text-button tone="emerald" size="sm" wire:click="selectAllCategories">Pilih semua</x-text-button>
                             <span class="text-slate-600">·</span>
-                            <button type="button" wire:click="clearAllCategories" class="text-slate-400 hover:underline">Batal semua</button>
+                            <x-text-button size="sm" wire:click="clearAllCategories">Batal semua</x-text-button>
                         </div>
                     </div>
                     <div class="flex flex-wrap gap-2">
                         @foreach ($categories as $category)
                             @php $active = in_array($category, $selectedCategories, true); @endphp
-                            <button type="button" wire:click="toggleCategory('{{ $category }}')"
+                            <button type="button" wire:click="toggleCategory(@js($category))"
                                 @class([
                                     'inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-medium transition cursor-pointer select-none',
                                     'border-emerald-500/50 bg-emerald-500/10 text-emerald-300 ring-1 ring-emerald-500/20' => $active,
