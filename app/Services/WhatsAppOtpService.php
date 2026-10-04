@@ -34,6 +34,14 @@ class WhatsAppOtpService
     }
 
     /**
+     * Cek apakah token WhatsApp (Fonnte) sudah dikonfigurasi.
+     */
+    public static function isConfigured(): bool
+    {
+        return filled(config('services.fonnte.token'));
+    }
+
+    /**
      * Kirim kode OTP WhatsApp ke pengguna. Respons untuk identitas yang tidak terdaftar (atau
      * akun tanpa nomor HP) dibuat sama persis dengan yang terdaftar, termasuk cooldown dan sisa
      * percobaan, supaya form ini tidak bisa dipakai menebak akun mana yang ada.
@@ -44,6 +52,12 @@ class WhatsAppOtpService
      */
     public function sendOtp(string $identifier): array
     {
+        if (! static::isConfigured() && ! app()->environment('testing')) {
+            throw ValidationException::withMessages([
+                'waIdentifier' => 'Layanan WhatsApp OTP belum dikonfigurasi.',
+            ]);
+        }
+
         $user = $this->findUser($identifier);
         $canReceive = $user !== null && filled($user->phone);
         $challenge = $canReceive ? (string) $user->id : 'x'.hash('sha256', Str::lower(trim($identifier)));

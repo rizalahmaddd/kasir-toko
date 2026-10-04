@@ -40,7 +40,8 @@ class SocialAuthService
      *
      * @return array{
      *     google: array{enabled: bool, client_id: ?string},
-     *     apple: array{enabled: bool, bundle_id: ?string}
+     *     apple: array{enabled: bool, bundle_id: ?string},
+     *     whatsapp_otp: array{enabled: bool}
      * }
      */
     public function authConfig(): array
@@ -53,6 +54,9 @@ class SocialAuthService
             'apple' => [
                 'enabled' => $this->appleConfigured(),
                 'bundle_id' => config('services.apple.bundle_id') ?: config('services.apple.client_id') ?: null,
+            ],
+            'whatsapp_otp' => [
+                'enabled' => filled(config('services.fonnte.token')),
             ],
         ];
     }

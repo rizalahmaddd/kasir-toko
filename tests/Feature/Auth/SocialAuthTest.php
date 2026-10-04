@@ -11,6 +11,7 @@ test('auth config endpoint returns disabled status when credentials are not conf
     Config::set('services.google.client_id', null);
     Config::set('services.apple.bundle_id', null);
     Config::set('services.apple.client_id', null);
+    Config::set('services.fonnte.token', null);
 
     $response = $this->getJson('/api/v1/auth/config');
 
@@ -19,6 +20,7 @@ test('auth config endpoint returns disabled status when credentials are not conf
             'data' => [
                 'google' => ['enabled' => false, 'client_id' => null],
                 'apple' => ['enabled' => false, 'bundle_id' => null],
+                'whatsapp_otp' => ['enabled' => false],
             ],
         ]);
 });
@@ -26,6 +28,7 @@ test('auth config endpoint returns disabled status when credentials are not conf
 test('auth config endpoint returns enabled status when credentials are configured', function () {
     Config::set('services.google.client_id', 'google-client-id-123.apps.googleusercontent.com');
     Config::set('services.apple.bundle_id', 'com.kasir.pos');
+    Config::set('services.fonnte.token', 'test-fonnte-token-123');
 
     $response = $this->getJson('/api/v1/auth/config');
 
@@ -34,6 +37,7 @@ test('auth config endpoint returns enabled status when credentials are configure
             'data' => [
                 'google' => ['enabled' => true, 'client_id' => 'google-client-id-123.apps.googleusercontent.com'],
                 'apple' => ['enabled' => true, 'bundle_id' => 'com.kasir.pos'],
+                'whatsapp_otp' => ['enabled' => true],
             ],
         ]);
 });

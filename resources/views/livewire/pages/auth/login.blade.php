@@ -37,11 +37,25 @@ new #[Layout('layouts.guest')] class extends Component
 
     public bool $rememberOtp = false;
 
+    public bool $otpEnabled = false;
+
+    public function mount(): void
+    {
+        $this->otpEnabled = WhatsAppOtpService::isConfigured();
+        if (! $this->otpEnabled) {
+            $this->loginMode = 'password';
+        }
+    }
+
     /**
      * Ganti mode login (Password vs WhatsApp OTP).
      */
     public function setLoginMode(string $mode): void
     {
+        if (! $this->otpEnabled && $mode === 'whatsapp') {
+            return;
+        }
+
         $this->loginMode = in_array($mode, ['password', 'whatsapp']) ? $mode : 'password';
         $this->resetErrorBag();
     }
@@ -169,40 +183,42 @@ new #[Layout('layouts.guest')] class extends Component
     <!-- Heading -->
     <div class="mb-6">
         <h1 class="text-2xl font-bold text-slate-900 dark:text-white tracking-tight">
-            {{ $loginMode === 'password' ? 'Masuk ke Akun' : 'Masuk via WhatsApp' }}
+            {{ $otpEnabled && $loginMode === 'whatsapp' ? 'Masuk via WhatsApp' : 'Masuk ke Akun' }}
         </h1>
         <p class="text-xs sm:text-sm text-slate-500 dark:text-slate-400 mt-1">
-            {{ $loginMode === 'password'
-                ? 'Masukkan kredensial akun Anda untuk melanjutkan.'
-                : 'Masukkan nomor WhatsApp terdaftar untuk menerima OTP.' }}
+            {{ $otpEnabled && $loginMode === 'whatsapp'
+                ? 'Masukkan nomor WhatsApp terdaftar untuk menerima OTP.'
+                : 'Masukkan kredensial akun Anda untuk melanjutkan.' }}
         </p>
     </div>
 
-    <!-- Mode Switcher (Password vs WhatsApp OTP) -->
-    <div class="grid grid-cols-2 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl mb-6 text-xs font-semibold">
-        <button type="button"
-                wire:click="setLoginMode('password')"
-                class="py-2.5 px-3 rounded-lg transition-all duration-150 flex items-center justify-center gap-1.5 cursor-pointer {{ $loginMode === 'password' ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm border border-slate-200/90 dark:border-slate-700/60 font-semibold' : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200' }}">
-            <svg class="w-3.5 h-3.5 {{ $loginMode === 'password' ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400 dark:text-slate-500' }}" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
-            </svg>
-            <span>Password</span>
-        </button>
+    @if ($otpEnabled)
+        <!-- Mode Switcher (Password vs WhatsApp OTP) -->
+        <div class="grid grid-cols-2 p-1 bg-slate-100 dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-xl mb-6 text-xs font-semibold">
+            <button type="button"
+                    wire:click="setLoginMode('password')"
+                    class="py-2.5 px-3 rounded-lg transition-all duration-150 flex items-center justify-center gap-1.5 cursor-pointer {{ $loginMode === 'password' ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm border border-slate-200/90 dark:border-slate-700/60 font-semibold' : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200' }}">
+                <svg class="w-3.5 h-3.5 {{ $loginMode === 'password' ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400 dark:text-slate-500' }}" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M16.5 10.5V6.75a4.5 4.5 0 10-9 0v3.75m-.75 11.25h10.5a2.25 2.25 0 002.25-2.25v-6.75a2.25 2.25 0 00-2.25-2.25H6.75a2.25 2.25 0 00-2.25 2.25v6.75a2.25 2.25 0 002.25 2.25z" />
+                </svg>
+                <span>Password</span>
+            </button>
 
-        <button type="button"
-                wire:click="setLoginMode('whatsapp')"
-                class="py-2.5 px-3 rounded-lg transition-all duration-150 flex items-center justify-center gap-1.5 cursor-pointer {{ $loginMode === 'whatsapp' ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm border border-slate-200/90 dark:border-slate-700/60 font-semibold' : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200' }}">
-            <svg class="w-3.5 h-3.5 {{ $loginMode === 'whatsapp' ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400 dark:text-slate-500' }}" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
-                <path stroke-linecap="round" stroke-linejoin="round" d="M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.145.14-.316.14-.49a4.52 4.52 0 00-.095-.733C4.095 16.29 3 14.26 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z" />
-            </svg>
-            <span>WhatsApp OTP</span>
-        </button>
-    </div>
+            <button type="button"
+                    wire:click="setLoginMode('whatsapp')"
+                    class="py-2.5 px-3 rounded-lg transition-all duration-150 flex items-center justify-center gap-1.5 cursor-pointer {{ $loginMode === 'whatsapp' ? 'bg-white dark:bg-slate-800 text-slate-900 dark:text-white shadow-sm border border-slate-200/90 dark:border-slate-700/60 font-semibold' : 'text-slate-500 dark:text-slate-400 hover:text-slate-900 dark:hover:text-slate-200' }}">
+                <svg class="w-3.5 h-3.5 {{ $loginMode === 'whatsapp' ? 'text-emerald-600 dark:text-emerald-400' : 'text-slate-400 dark:text-slate-500' }}" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor">
+                    <path stroke-linecap="round" stroke-linejoin="round" d="M8.625 12a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H8.25m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0H12m4.125 0a.375.375 0 11-.75 0 .375.375 0 01.75 0zm0 0h-.375M21 12c0 4.556-4.03 8.25-9 8.25a9.764 9.764 0 01-2.555-.337A5.972 5.972 0 015.41 20.97a5.969 5.969 0 01-.474-.065 4.48 4.48 0 00.978-2.025c.09-.145.14-.316.14-.49a4.52 4.52 0 00-.095-.733C4.095 16.29 3 14.26 3 12c0-4.556 4.03-8.25 9-8.25s9 3.694 9 8.25z" />
+                </svg>
+                <span>WhatsApp OTP</span>
+            </button>
+        </div>
+    @endif
 
     <!-- Session Status Alert -->
     <x-auth-session-status class="mb-5" :status="session('status')" />
 
-    @if ($loginMode === 'password')
+    @if (! $otpEnabled || $loginMode === 'password')
         <!-- ==================== FORM 1: LOGIN PASSWORD ==================== -->
         <form wire:submit="login" class="space-y-4">
             <!-- Identifier (Username / Email / Nomor HP) -->

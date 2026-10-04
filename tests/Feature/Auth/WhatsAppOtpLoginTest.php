@@ -8,12 +8,26 @@ use Illuminate\Support\Facades\Http;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Volt\Volt;
 
-test('whatsapp login tab can be rendered', function () {
+test('whatsapp login tab can be rendered when fonnte token is configured', function () {
+    \Illuminate\Support\Facades\Config::set('services.fonnte.token', 'test-token');
+
     $response = $this->get('/login');
 
     $response
         ->assertOk()
         ->assertSee('WhatsApp OTP')
+        ->assertSeeVolt('pages.auth.login');
+});
+
+test('whatsapp login tab is hidden when fonnte token is not configured', function () {
+    \Illuminate\Support\Facades\Config::set('services.fonnte.token', null);
+
+    $response = $this->get('/login');
+
+    $response
+        ->assertOk()
+        ->assertDontSee('WhatsApp OTP')
+        ->assertSee('Masuk ke Akun')
         ->assertSeeVolt('pages.auth.login');
 });
 
