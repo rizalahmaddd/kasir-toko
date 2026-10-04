@@ -140,7 +140,7 @@ Kasir Toko terintegrasi dengan Payment Gateway SumoPod untuk perpanjangan paket 
   ```bash
   php artisan api:docs --output=storage/app/openapi.json
   ```
-- Aplikasi mobile Flutter ([`kasir-toko-mobile`](../kasir-toko-mobile)) memanfaatkan:
+- Aplikasi mobile Flutter ([`kasir-toko-mobile`](https://github.com/rizalahmaddd/kasir-toko-mobile)) memanfaatkan:
   - Header `Authorization: Bearer <sanctum_token>`
   - Fallback offline dengan caching katalog lokal
   - Pencetakan struk langsung ke printer Bluetooth ESC/POS 58mm/80mm

@@ -37,7 +37,7 @@ composer run dev
 ## 📖 Dokumentasi Teknis & Mobile
 
 - 📚 **Arsitektur & SaaS Guide**: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) *(panduan isolasi tenant, middleware, webhook, dan keamanan)*
-- 📱 **Aplikasi Mobile (Flutter)**: [Kasir Toko Mobile](../kasir-toko-mobile)
+- 📱 **Aplikasi Mobile (Flutter)**: [Kasir Toko Mobile](https://github.com/rizalahmaddd/kasir-toko-mobile)
 - 🧪 **Pengujian Kode**: `php artisan test --compact` *(472 unit & feature tests Pest)*
 
 ---
