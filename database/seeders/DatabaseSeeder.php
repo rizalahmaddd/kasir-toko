@@ -38,10 +38,16 @@ class DatabaseSeeder extends Seeder
      */
     protected function seedPlatformAdmin(): void
     {
-        app(CurrentTenant::class)->run(null, fn () => User::query()->firstOrCreate(
-            ['email' => 'platform@example.test'],
-            ['name' => 'Platform Admin', 'username' => 'platform', 'password' => Hash::make('password')],
-        )->forceFill(['email_verified_at' => now(), 'is_platform_admin' => true])->save());
+        app(CurrentTenant::class)->run(null, function () {
+            if ($legacy = User::query()->where('email', 'platform@example.test')->first()) {
+                $legacy->update(['email' => 'platform@demo.com']);
+            }
+
+            User::query()->firstOrCreate(
+                ['email' => 'platform@demo.com'],
+                ['name' => 'Platform Admin', 'username' => 'platform', 'password' => Hash::make('password')],
+            )->forceFill(['email_verified_at' => now(), 'is_platform_admin' => true])->save();
+        });
     }
 
     /**
@@ -51,14 +57,27 @@ class DatabaseSeeder extends Seeder
     protected function seedDemoUsers(): void
     {
         $demoUsers = [
-            ['name' => 'Superadmin Demo', 'email' => 'superadmin@example.test', 'role' => 'superadmin'],
-            ['name' => 'Admin Demo', 'email' => 'admin@example.test', 'role' => 'admin'],
-            ['name' => 'Kasir Demo', 'email' => 'kasir@example.test', 'role' => 'kasir'],
-            ['name' => 'Staff Demo', 'email' => 'staff@example.test', 'role' => 'staff'],
+            ['name' => 'Owner Demo', 'email' => 'owner@demo.com', 'role' => 'superadmin'],
+            ['name' => 'Admin Demo', 'email' => 'admin@demo.com', 'role' => 'admin'],
+            ['name' => 'Kasir Demo', 'email' => 'kasir@demo.com', 'role' => 'kasir'],
+            ['name' => 'Staff Demo', 'email' => 'staff@demo.com', 'role' => 'staff'],
         ];
 
+        $legacyMap = [
+            'superadmin@example.test' => ['email' => 'owner@demo.com', 'username' => 'owner', 'name' => 'Owner Demo'],
+            'admin@example.test' => ['email' => 'admin@demo.com', 'username' => 'admin', 'name' => 'Admin Demo'],
+            'kasir@example.test' => ['email' => 'kasir@demo.com', 'username' => 'kasir', 'name' => 'Kasir Demo'],
+            'staff@example.test' => ['email' => 'staff@demo.com', 'username' => 'staff', 'name' => 'Staff Demo'],
+        ];
+
+        foreach ($legacyMap as $oldEmail => $newAttributes) {
+            if ($legacyUser = User::where('email', $oldEmail)->first()) {
+                $legacyUser->update($newAttributes);
+            }
+        }
+
         foreach ($demoUsers as $demoUser) {
-            User::firstOrCreate(
+            $user = User::firstOrCreate(
                 ['email' => $demoUser['email']],
                 [
                     'name' => $demoUser['name'],
@@ -66,7 +85,11 @@ class DatabaseSeeder extends Seeder
                     'password' => Hash::make('password'),
                     'email_verified_at' => now(),
                 ]
-            )->assignRole($demoUser['role']);
+            );
+
+            if (! $user->hasRole($demoUser['role'])) {
+                $user->assignRole($demoUser['role']);
+            }
         }
     }
 }

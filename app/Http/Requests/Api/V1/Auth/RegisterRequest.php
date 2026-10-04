@@ -28,6 +28,7 @@ class RegisterRequest extends FormRequest
         return [
             ...self::accountRules(),
             'device_name' => ['required', 'string', 'max:100'],
+            'terms' => ['sometimes', 'accepted'],
         ];
     }
 

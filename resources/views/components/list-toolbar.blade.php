@@ -17,6 +17,8 @@
             <x-table.export-button action="export" label="Export" />
         @endif
 
+        {{ $actions ?? '' }}
+
         @if ($canManage)
             <x-primary-button size="sm" type="button" @click="$dispatch('open-modal', 'record-form')" wire:click="openCreateModal" class="flex-1 sm:flex-none shrink-0">
                 <i data-lucide="plus" class="w-4 h-4"></i>

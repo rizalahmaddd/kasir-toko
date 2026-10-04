@@ -2,6 +2,7 @@
 
 use App\Http\Middleware\EnsureApiFeatureEnabled;
 use App\Http\Middleware\EnsureFeatureEnabled;
+use App\Http\Middleware\EnsureProTenant;
 use App\Http\Middleware\EnsureStoreOnboarded;
 use App\Http\Middleware\EnsureTenantAccess;
 use App\Http\Middleware\IdentifyTenant;
@@ -36,6 +37,7 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
         $middleware->alias([
             'feature' => EnsureApiFeatureEnabled::class,
+            'pro' => EnsureProTenant::class,
         ]);
         $middleware->web(append: [
             IdentifyTenant::class,

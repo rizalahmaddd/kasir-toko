@@ -59,4 +59,10 @@ return [
         'redirect' => env('APPLE_REDIRECT_URI'),
     ],
 
+    'sumopod' => [
+        'api_key' => env('SUMOPOD_API_KEY'),
+        'webhook_secret' => env('SUMOPOD_WEBHOOK_SECRET'),
+        'api_url' => env('SUMOPOD_API_URL', 'https://api-pay-sandbox.sumopod.com/api/v1/payments'),
+    ],
+
 ];

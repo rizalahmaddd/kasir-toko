@@ -6,6 +6,8 @@ use App\Enums\CashMovementType;
 use App\Enums\PaymentMethod;
 use App\Enums\SaleStatus;
 use App\Enums\StockMovementType;
+use App\Events\CustomerReceivableRecorded;
+use App\Events\SaleVoided;
 use App\Models\CashMovement;
 use App\Models\CashShift;
 use App\Models\Customer;
@@ -214,6 +216,10 @@ class SaleService
             ]);
         }
 
+        if ($sale->due_amount > 0) {
+            CustomerReceivableRecorded::dispatch($sale, (int) $sale->due_amount, 'created', $cashier);
+        }
+
         return $sale;
     }
 
@@ -400,6 +406,8 @@ class SaleService
                 ->withProperties(['reason' => trim($reason), 'total' => $locked->total])
                 ->log("Transaksi {$locked->number} dibatalkan: ".trim($reason));
 
+            SaleVoided::dispatch($locked, $user, trim($reason));
+
             return $locked;
         });
     }
@@ -465,6 +473,8 @@ class SaleService
                 'paid_amount' => $locked->paid_amount + $amount,
                 'due_amount' => $locked->due_amount - $amount,
             ]);
+
+            CustomerReceivableRecorded::dispatch($locked, $amount, 'collected', $user);
 
             return $payment;
         });

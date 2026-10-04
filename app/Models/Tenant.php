@@ -28,6 +28,12 @@ class Tenant extends Model
 
     public const PLAN_TRIAL = 'trial';
 
+    public const PLAN_FREE = 'free';
+
+    public const PLAN_PRO = 'pro';
+
+    public const PLAN_LIFETIME = 'lifetime';
+
     protected $fillable = ['name', 'slug', 'status', 'plan', 'trial_ends_at', 'subscription_ends_at', 'store_type', 'onboarded_at'];
 
     /**
@@ -44,6 +50,14 @@ class Tenant extends Model
     public function subscriptionLogs(): HasMany
     {
         return $this->hasMany(TenantSubscriptionLog::class);
+    }
+
+    /**
+     * @return HasMany<SubscriptionInvoice, $this>
+     */
+    public function subscriptionInvoices(): HasMany
+    {
+        return $this->hasMany(SubscriptionInvoice::class);
     }
 
     /**
@@ -106,18 +120,89 @@ class Tenant extends Model
         return $this->plan === self::PLAN_TRIAL;
     }
 
+    public function daysLeftInTrial(): int
+    {
+        if (! $this->isOnTrial() || ! $this->trial_ends_at || $this->trial_ends_at->isPast()) {
+            return 0;
+        }
+
+        return max(1, (int) ceil(now()->diffInHours($this->trial_ends_at) / 24));
+    }
+
+    public function isPro(): bool
+    {
+        if ($this->isOnTrial()) {
+            return ! $this->hasExpired();
+        }
+
+        if ($this->plan === self::PLAN_LIFETIME) {
+            return true;
+        }
+
+        if ($this->plan === self::PLAN_PRO) {
+            return $this->subscription_ends_at === null || $this->subscription_ends_at->isFuture();
+        }
+
+        return false;
+    }
+
+    public function isLifetime(): bool
+    {
+        return $this->plan === self::PLAN_LIFETIME;
+    }
+
+    public function isFree(): bool
+    {
+        return ! $this->isPro();
+    }
+
     /**
      * Akhir masa aktif: akhir uji coba untuk paket trial, akhir langganan untuk paket berbayar.
      * Null berarti tidak berbatas waktu.
      */
     public function accessEndsAt(): ?Carbon
     {
+        if ($this->plan === self::PLAN_LIFETIME) {
+            return null;
+        }
+
         return $this->isOnTrial() ? $this->trial_ends_at : $this->subscription_ends_at;
     }
 
     public function hasExpired(): bool
     {
+        if ($this->plan === self::PLAN_LIFETIME || $this->plan === self::PLAN_FREE) {
+            return false;
+        }
+
         return $this->accessEndsAt()?->isPast() ?? false;
+    }
+
+    public function graceDays(): int
+    {
+        return (int) (Setting::platform('saas.grace_days') ?? config('saas.grace_days', 0));
+    }
+
+    public function graceEndsAt(): ?Carbon
+    {
+        return $this->accessEndsAt()?->copy()->addDays($this->graceDays())->endOfDay();
+    }
+
+    /**
+     * Masa tenggang setelah masa aktif lewat, sebelum toko di-hard-block total.
+     */
+    public function isInGracePeriod(): bool
+    {
+        return $this->hasExpired() && $this->graceDays() > 0 && ($this->graceEndsAt()?->isFuture() ?? false);
+    }
+
+    public function daysLeftInGrace(): int
+    {
+        if (! $this->isInGracePeriod()) {
+            return 0;
+        }
+
+        return max(1, (int) ceil(now()->diffInHours($this->graceEndsAt()) / 24));
     }
 
     /**
@@ -128,6 +213,9 @@ class Tenant extends Model
     {
         return match (true) {
             ! $this->isActive() => 'tenant_suspended',
+            $this->plan === self::PLAN_FREE => null,
+            $this->plan === self::PLAN_LIFETIME => null,
+            $this->isInGracePeriod() => null,
             $this->hasExpired() => $this->isOnTrial() ? 'trial_expired' : 'subscription_expired',
             default => null,
         };

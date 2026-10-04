@@ -53,7 +53,7 @@ it('records plan changes and extensions with their payment in the subscription h
 
     Livewire::test(Tenants::class)
         ->call('openEditModal', $tenant->id)
-        ->set('plan', 'basic')
+        ->set('plan', 'free')
         ->set('access_ends_at', now()->addDays(30)->toDateString())
         ->set('amount', 'Rp99.000')
         ->set('note', 'Transfer BCA')
@@ -65,7 +65,7 @@ it('records plan changes and extensions with their payment in the subscription h
 
     expect($logs)->toHaveCount(2)
         ->and($logs[0]->only(['action', 'from_plan', 'to_plan', 'amount', 'note', 'user_id']))->toBe([
-            'action' => TenantSubscriptionLog::ACTION_UPDATE, 'from_plan' => 'trial', 'to_plan' => 'basic', 'amount' => 99000, 'note' => 'Transfer BCA', 'user_id' => $admin->id,
+            'action' => TenantSubscriptionLog::ACTION_UPDATE, 'from_plan' => 'trial', 'to_plan' => 'free', 'amount' => 99000, 'note' => 'Transfer BCA', 'user_id' => $admin->id,
         ])
         ->and($logs[1]->action)->toBe(TenantSubscriptionLog::ACTION_EXTEND)
         ->and($tenant->fresh()->subscription_ends_at->isSameDay(now()->addDays(60)))->toBeTrue();

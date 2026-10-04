@@ -23,14 +23,46 @@ class SaasPlans
         $stored = json_decode((string) Setting::platform(self::SETTING_KEY), true);
         $plans = is_array($stored) && $stored !== [] ? $stored : config('saas.plans', []);
 
+        // Otomatis sertakan paket bawaan Lifetime jika database lama belum memilikinya
+        if (isset($plans[Tenant::PLAN_PRO]) && ! isset($plans[Tenant::PLAN_LIFETIME]) && isset(config('saas.plans')[Tenant::PLAN_LIFETIME])) {
+            $plans[Tenant::PLAN_LIFETIME] = config('saas.plans')[Tenant::PLAN_LIFETIME];
+        }
+
         return collect($plans)
             ->map(fn (array $plan, string $key): array => [
                 'label' => (string) ($plan['label'] ?? Str::title($key)),
                 'price' => self::nullableInt($plan['price'] ?? null),
+                'monthly_discount' => self::nullableInt($plan['monthly_discount'] ?? null),
+                'yearly_price' => self::nullableInt($plan['yearly_price'] ?? null),
+                'yearly_discount' => self::nullableInt($plan['yearly_discount'] ?? null),
                 'max_users' => self::nullableInt($plan['max_users'] ?? null),
                 'max_products' => self::nullableInt($plan['max_products'] ?? null),
             ])
             ->all();
+    }
+
+    public static function effectiveMonthlyPrice(array|string $plan): ?int
+    {
+        $data = is_string($plan) ? self::find($plan) : $plan;
+        if (! $data || $data['price'] === null) {
+            return null;
+        }
+
+        $discount = (int) ($data['monthly_discount'] ?? 0);
+
+        return max(0, $data['price'] - $discount);
+    }
+
+    public static function effectiveYearlyPrice(array|string $plan): ?int
+    {
+        $data = is_string($plan) ? self::find($plan) : $plan;
+        if (! $data || ($data['yearly_price'] ?? null) === null) {
+            return null;
+        }
+
+        $discount = (int) ($data['yearly_discount'] ?? 0);
+
+        return max(0, $data['yearly_price'] - $discount);
     }
 
     /**

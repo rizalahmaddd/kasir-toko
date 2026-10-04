@@ -27,3 +27,13 @@ Schedule::call(function () {
         ->where(fn ($query) => $query->where('last_used_at', '<', $cutoff)->orWhere(fn ($unused) => $unused->whereNull('last_used_at')->where('created_at', '<', $cutoff)))
         ->delete();
 })->daily()->when(fn () => (int) config('sanctum.idle_days') > 0)->name('prune-idle-api-tokens');
+
+use App\Models\SubscriptionInvoice;
+
+// Memeriksa tenant yang masa aktifnya mendekati kedaluwarsa dan mengirim pengingat otomatis
+Schedule::command('saas:check-expirations')->dailyAt('08:00')->name('check-subscription-expirations');
+
+// Otomatis membatalkan tagihan langganan pending yang telah melampaui 3x24 jam (72 jam)
+Schedule::call(function () {
+    SubscriptionInvoice::autoCancelStale(72);
+})->hourly()->name('auto-cancel-stale-subscription-invoices');

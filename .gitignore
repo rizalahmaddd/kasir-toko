@@ -30,3 +30,6 @@ Thumbs.db
 *.zip
 /docs
 /.playwright-mcp
+/test-results/
+/playwright-report/
+

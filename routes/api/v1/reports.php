@@ -4,7 +4,7 @@ use App\Http\Controllers\Api\V1\Reports\ActivityLogController;
 use App\Http\Controllers\Api\V1\Reports\SalesReportController;
 use Illuminate\Support\Facades\Route;
 
-Route::prefix('reports')->name('reports.')->group(function () {
+Route::prefix('reports')->name('reports.')->middleware('pro')->group(function () {
     Route::prefix('sales')->name('sales.')->middleware('feature:reports.sales')->group(function () {
         Route::get('summary', [SalesReportController::class, 'summary'])->name('summary');
         Route::get('daily', [SalesReportController::class, 'daily'])->name('daily');

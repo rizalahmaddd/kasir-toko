@@ -18,7 +18,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 class TenantResource extends JsonResource
 {
     /**
-     * @return array{id: int, name: string, slug: string, plan: string, plan_label: string, status: string, access_ends_at: string|null, blocked_reason: string|null, onboarded: bool, store_type: string|null, renewal: array{contact: string|null, payment_instructions: string|null, plans: list<array{key: string, label: string, price: int}>}|null}
+     * @return array{id: int, name: string, slug: string, plan: string, plan_label: string, is_pro: bool, is_trial: bool, trial_ends_at: string|null, status: string, access_ends_at: string|null, blocked_reason: string|null, onboarded: bool, store_type: string|null, renewal: array{contact: string|null, payment_instructions: string|null, plans: list<array{key: string, label: string, price: int}>}|null}
      */
     public function toArray(Request $request): array
     {
@@ -28,6 +28,9 @@ class TenantResource extends JsonResource
             'slug' => $this->slug,
             'plan' => $this->plan,
             'plan_label' => $this->planLabel(),
+            'is_pro' => $this->isPro(),
+            'is_trial' => $this->isOnTrial(),
+            'trial_ends_at' => $this->trial_ends_at?->toIso8601String(),
             'status' => $this->status,
             'access_ends_at' => $this->accessEndsAt()?->toIso8601String(),
             'blocked_reason' => $this->blockedReason(),

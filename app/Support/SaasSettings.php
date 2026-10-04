@@ -54,8 +54,8 @@ class SaasSettings
             'contact' => self::supportContact(),
             'payment_instructions' => self::paymentInstructions(),
             'plans' => collect(SaasPlans::all())
-                ->except(Tenant::PLAN_TRIAL)
-                ->filter(fn (array $plan) => $plan['price'] !== null)
+                ->except([Tenant::PLAN_TRIAL, Tenant::PLAN_FREE])
+                ->filter(fn (array $plan) => ($plan['price'] ?? 0) > 0)
                 ->map(fn (array $plan, string $key) => ['key' => $key, 'label' => $plan['label'], 'price' => $plan['price']])
                 ->values()
                 ->all(),

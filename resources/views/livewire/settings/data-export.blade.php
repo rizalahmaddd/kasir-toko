@@ -1,10 +1,19 @@
+<div>
+@if ($tenant && ! $tenant->isPro())
+    <x-pro-paywall
+        title="Ekspor Data Toko Khusus Pro"
+        feature="Ekspor Data Toko"
+        description="Unduh seluruh data penjualan, produk, pelanggan, dan riwayat transaksi toko Anda dalam format ZIP CSV dengan paket Pro."
+        icon="download"
+    />
+@else
 <div class="space-y-4 sm:space-y-6">
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <p class="text-xs text-slate-400 max-w-2xl">
             Unduh seluruh data {{ $tenant?->name }} sebagai satu berkas ZIP berisi CSV yang bisa dibuka di Excel.
             Angka ditulis tanpa pemisah ribuan dan data yang sudah dihapus ikut disertakan, jadi berkas ini bisa dipakai sebagai salinan pribadi atau untuk pindah aplikasi.
         </p>
-        <x-primary-button size="sm" type="button" class="shrink-0" x-on:click="window.location.href = @js(route('settings.data-export.download'))">
+        <x-primary-button :href="route('settings.data-export.download')" download size="sm" class="shrink-0">
             <i data-lucide="download" class="w-4 h-4"></i>
             <span>Unduh Data (ZIP)</span>
         </x-primary-button>
@@ -28,4 +37,6 @@
             @endforeach
         </tbody>
     </x-table>
+</div>
+@endif
 </div>

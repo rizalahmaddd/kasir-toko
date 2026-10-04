@@ -13,6 +13,7 @@ use App\Services\StorePresetApplier;
 use App\Services\TenantProvisioner;
 use App\Support\CurrentTenant;
 use App\Support\PosSettings;
+use App\Support\SaasPlans;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Str;
@@ -28,18 +29,27 @@ class PlatformDemoSeeder extends Seeder
      * @var list<array{name: string, owner: string, type: ?StoreType, plan: string, ends_in_days: ?int, status: string, sales_days: int}>
      */
     private const TENANTS = [
-        ['name' => 'Kopi Senja', 'owner' => 'kafe', 'type' => StoreType::Cafe, 'plan' => 'trial', 'ends_in_days' => 5, 'status' => Tenant::STATUS_ACTIVE, 'sales_days' => 5],
-        ['name' => 'Warung Bu Sri', 'owner' => 'warung', 'type' => StoreType::Warung, 'plan' => 'basic', 'ends_in_days' => 40, 'status' => Tenant::STATUS_ACTIVE, 'sales_days' => 4],
-        ['name' => 'Minimarket Sejahtera', 'owner' => 'minimarket', 'type' => StoreType::Minimarket, 'plan' => 'trial', 'ends_in_days' => -3, 'status' => Tenant::STATUS_ACTIVE, 'sales_days' => 0],
-        ['name' => 'Butik Anggun', 'owner' => 'fashion', 'type' => StoreType::Fashion, 'plan' => 'basic', 'ends_in_days' => 20, 'status' => Tenant::STATUS_SUSPENDED, 'sales_days' => 0],
-        ['name' => 'Roti Pagi', 'owner' => 'bakery', 'type' => null, 'plan' => 'trial', 'ends_in_days' => 14, 'status' => Tenant::STATUS_ACTIVE, 'sales_days' => 0],
+        ['name' => 'Kopi Senja', 'owner' => 'kafe', 'type' => StoreType::Cafe, 'plan' => Tenant::PLAN_TRIAL, 'ends_in_days' => 5, 'status' => Tenant::STATUS_ACTIVE, 'sales_days' => 5],
+        ['name' => 'Warung Bu Sri', 'owner' => 'warung', 'type' => StoreType::Warung, 'plan' => Tenant::PLAN_PRO, 'ends_in_days' => 40, 'status' => Tenant::STATUS_ACTIVE, 'sales_days' => 4],
+        ['name' => 'Toko Elektronik Makmur', 'owner' => 'elektronik', 'type' => StoreType::PhoneCounter, 'plan' => Tenant::PLAN_LIFETIME, 'ends_in_days' => null, 'status' => Tenant::STATUS_ACTIVE, 'sales_days' => 6],
+        ['name' => 'Minimarket Sejahtera', 'owner' => 'minimarket', 'type' => StoreType::Minimarket, 'plan' => Tenant::PLAN_TRIAL, 'ends_in_days' => -3, 'status' => Tenant::STATUS_ACTIVE, 'sales_days' => 0],
+        ['name' => 'Butik Anggun', 'owner' => 'fashion', 'type' => StoreType::Fashion, 'plan' => Tenant::PLAN_PRO, 'ends_in_days' => 20, 'status' => Tenant::STATUS_SUSPENDED, 'sales_days' => 0],
+        ['name' => 'Roti Pagi', 'owner' => 'bakery', 'type' => null, 'plan' => Tenant::PLAN_FREE, 'ends_in_days' => null, 'status' => Tenant::STATUS_ACTIVE, 'sales_days' => 0],
     ];
 
     public function run(TenantProvisioner $provisioner, StorePresetApplier $presets, CurrentTenant $currentTenant): void
     {
-        $platformAdmin = User::withoutGlobalScopes()->where('email', 'platform@example.test')->first();
+        // Pastikan konfigurasi paket SaaS termasuk Lifetime tersimpan di database setting
+        SaasPlans::save(SaasPlans::all());
+
+        $platformAdmin = User::withoutGlobalScopes()->where('email', 'platform@demo.com')->first()
+            ?? User::withoutGlobalScopes()->where('is_platform_admin', true)->first();
 
         foreach (self::TENANTS as $index => $demo) {
+            User::withoutGlobalScopes()
+                ->where('email', "{$demo['owner']}@example.test")
+                ->update(['email' => "{$demo['owner']}@demo.com"]);
+
             if (Tenant::query()->where('slug', Str::slug($demo['name']))->exists()) {
                 continue;
             }
@@ -47,7 +57,7 @@ class PlatformDemoSeeder extends Seeder
             ['tenant' => $tenant, 'owner' => $owner] = $provisioner->provision($demo['name'], [
                 'name' => 'Pemilik '.$demo['name'],
                 'username' => $demo['owner'],
-                'email' => "{$demo['owner']}@example.test",
+                'email' => "{$demo['owner']}@demo.com",
                 'password' => 'password',
             ], $demo['plan']);
 
@@ -57,13 +67,14 @@ class PlatformDemoSeeder extends Seeder
                 $presets->apply($tenant, $demo['type']);
             }
 
-            $endsAt = now()->addDays($demo['ends_in_days'])->endOfDay();
+            $endsAt = $demo['ends_in_days'] !== null ? now()->addDays($demo['ends_in_days'])->endOfDay() : null;
             $tenant->forceFill([
                 'status' => $demo['status'],
                 ...($demo['plan'] === Tenant::PLAN_TRIAL ? ['trial_ends_at' => $endsAt] : ['subscription_ends_at' => $endsAt]),
             ])->save();
 
             if ($demo['plan'] !== Tenant::PLAN_TRIAL) {
+                $isLifetime = $demo['plan'] === Tenant::PLAN_LIFETIME;
                 TenantSubscriptionLog::query()->create([
                     'tenant_id' => $tenant->id,
                     'user_id' => $platformAdmin?->id,
@@ -71,10 +82,10 @@ class PlatformDemoSeeder extends Seeder
                     'from_plan' => Tenant::PLAN_TRIAL,
                     'to_plan' => $demo['plan'],
                     'from_status' => Tenant::STATUS_ACTIVE,
-                    'to_status' => Tenant::STATUS_ACTIVE,
+                    'to_status' => $demo['status'],
                     'to_ends_at' => $endsAt,
-                    'amount' => 99000,
-                    'note' => 'Transfer BCA',
+                    'amount' => $isLifetime ? 499000 : ($demo['plan'] === Tenant::PLAN_FREE ? 0 : 199000),
+                    'note' => $isLifetime ? 'Pembelian Paket Lifetime (Permanen)' : 'Aktivasi Paket '.SaasPlans::label($demo['plan']),
                 ]);
             }
 

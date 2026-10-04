@@ -43,7 +43,7 @@ class Navigation
                         'children' => [
                             ['label' => 'Riwayat Transaksi', 'icon' => 'receipt', 'route' => 'sales.index', 'active' => 'sales.*', 'feature' => 'pos.sales', 'can' => 'pos.sell', 'mobile' => true, 'mobile_label' => 'Transaksi', 'keywords' => 'nota struk invoice batal void cetak ulang'],
                             ['label' => 'Shift Kasir', 'icon' => 'wallet', 'route' => 'shifts.index', 'active' => 'shifts.*', 'feature' => 'pos.shifts', 'can' => 'pos.sell', 'keywords' => 'buka tutup kasir laci setoran kas masuk keluar'],
-                            ['label' => 'Piutang (Kasbon)', 'icon' => 'hand-coins', 'route' => 'receivables.index', 'active' => 'receivables.*', 'feature' => 'pos.receivables', 'can' => 'receivables.manage', 'keywords' => 'hutang kasbon tagihan pelunasan bon'],
+                            ['label' => 'Piutang (Kasbon)', 'icon' => 'hand-coins', 'route' => 'receivables.index', 'active' => 'receivables.*', 'feature' => 'pos.receivables', 'can' => 'receivables.manage', 'pro' => true, 'keywords' => 'hutang kasbon tagihan pelunasan bon'],
                         ],
                     ],
                 ],
@@ -73,8 +73,8 @@ class Navigation
                         'icon' => 'bar-chart-3',
                         'feature' => 'reports',
                         'children' => [
-                            ['label' => 'Laporan Penjualan', 'icon' => 'trending-up', 'route' => 'reports.sales', 'feature' => 'reports.sales', 'can' => 'reports.sales.view', 'keywords' => 'omzet laba profit terlaris rekap harian'],
-                            ['label' => 'Log Aktivitas', 'icon' => 'scroll-text', 'route' => 'reports.activity-log', 'feature' => 'reports.activity-log', 'can' => ['viewAny', Activity::class], 'keywords' => 'audit trail jejak riwayat login'],
+                            ['label' => 'Laporan Penjualan', 'icon' => 'trending-up', 'route' => 'reports.sales', 'feature' => 'reports.sales', 'can' => 'reports.sales.view', 'pro' => true, 'keywords' => 'omzet laba profit terlaris rekap harian'],
+                            ['label' => 'Log Aktivitas', 'icon' => 'scroll-text', 'route' => 'reports.activity-log', 'feature' => 'reports.activity-log', 'can' => ['viewAny', Activity::class], 'pro' => true, 'keywords' => 'audit trail jejak riwayat login'],
                         ],
                     ],
                     [
@@ -84,10 +84,11 @@ class Navigation
                         'children' => [
                             ['label' => 'Profil Perusahaan', 'icon' => 'building-2', 'route' => 'settings.company-profile', 'feature' => 'settings.company-profile', 'can' => ['update', Setting::class], 'keywords' => 'profil perusahaan toko setting kop surat logo branding'],
                             ['label' => 'Pengaturan Kasir', 'icon' => 'sliders-horizontal', 'route' => 'settings.pos', 'feature' => 'settings.pos', 'can' => 'settings.pos.manage', 'keywords' => 'pajak ppn struk printer metode pembayaran qris kasbon stok minus'],
-                            ['label' => 'Layar Pelanggan', 'icon' => 'monitor-smartphone', 'route' => 'settings.customer-display', 'feature' => 'settings.customer-display', 'can' => 'settings.pos.manage', 'keywords' => 'customer display layar kedua monitor pembeli promo slideshow'],
+                            ['label' => 'Layar Pelanggan', 'icon' => 'monitor-smartphone', 'route' => 'settings.customer-display', 'feature' => 'settings.customer-display', 'can' => 'settings.pos.manage', 'pro' => true, 'keywords' => 'customer display layar kedua monitor pembeli promo slideshow'],
                             ['label' => 'Peran & Perizinan', 'icon' => 'shield-alert', 'route' => 'settings.roles-and-permissions', 'active' => 'settings.roles-and-permissions*', 'feature' => 'settings.roles-and-permissions', 'can' => ['open', Role::class], 'keywords' => 'role permission peran perizinan hak akses user pengguna kasir'],
                             ['label' => 'Pengaturan Fitur', 'icon' => 'toggle-right', 'route' => 'settings.features', 'superadmin' => true, 'keywords' => 'fitur modul aktif nonaktif toggle'],
-                            ['label' => 'Ekspor Data Toko', 'icon' => 'download', 'route' => 'settings.data-export', 'feature' => 'settings.data-export', 'superadmin' => true, 'keywords' => 'ekspor export unduh download data salinan csv pindah'],
+                            ['label' => 'Paket & Langganan', 'icon' => 'credit-card', 'route' => 'settings.subscription', 'active' => 'settings.subscription*', 'superadmin' => true, 'keywords' => 'paket langganan tagihan invoice qris billing perpanjang upgrade'],
+                            ['label' => 'Ekspor Data Toko', 'icon' => 'download', 'route' => 'settings.data-export', 'feature' => 'settings.data-export', 'superadmin' => true, 'pro' => true, 'keywords' => 'ekspor export unduh download data salinan csv pindah'],
                         ],
                     ],
                 ],

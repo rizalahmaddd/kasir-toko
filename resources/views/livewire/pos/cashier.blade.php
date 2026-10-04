@@ -50,10 +50,17 @@
                     </button>
                 @endif
 
+                @php
+                    $tenantForDisplay = app(\App\Support\CurrentTenant::class)->get();
+                    $isProForDisplay = $tenantForDisplay?->isPro() ?? true;
+                @endphp
                 <button type="button" x-show="config.display.enabled" @click="openDisplayPanel()" title="Layar pelanggan"
                     class="inline-flex items-center gap-2 h-11 px-2.5 sm:px-3 rounded-lg text-slate-300 hover:text-slate-100 hover:bg-slate-800 text-xs font-semibold">
-                    <i data-lucide="monitor-smartphone" class="w-5 h-5"></i>
+                    <i data-lucide="monitor-smartphone" class="w-5 h-5 {{ ! $isProForDisplay ? 'text-amber-400' : '' }}"></i>
                     <span class="hidden xl:inline">Layar Pelanggan</span>
+                    @if (! $isProForDisplay)
+                        <span class="px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wider bg-amber-500/20 text-amber-300 border border-amber-500/30">PRO</span>
+                    @endif
                 </button>
 
                 <a href="{{ route('sales.index') }}" wire:navigate title="Riwayat transaksi"

@@ -73,6 +73,8 @@
                          desktop lewat clamp min(80vw,100%) supaya tidak melebar berlebihan di monitor lebar.
                          Padding bawah mobile menyisakan ruang untuk bottom nav + safe area iOS. -->
                     <main class="flex-1 w-full mx-auto px-4 pt-4 pb-[calc(5rem+env(safe-area-inset-bottom))] sm:px-5 sm:pt-5 md:p-6 lg:p-8 xl:w-[min(80vw,100%)]">
+                        <x-impersonation-banner />
+                        <x-subscription-banner />
                         {{ $slot }}
                     </main>
                 </div>

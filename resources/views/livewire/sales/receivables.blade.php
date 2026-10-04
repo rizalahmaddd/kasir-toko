@@ -1,5 +1,17 @@
-@php use App\Support\NumberFormatter as Num; @endphp
+@php
+    use App\Support\NumberFormatter as Num;
+    $currentTenant = app(\App\Support\CurrentTenant::class)->get();
+@endphp
 
+<div>
+@if ($currentTenant && ! $currentTenant->isPro())
+    <x-pro-paywall
+        title="Pencatatan Piutang & Kasbon Khusus Pro"
+        feature="Piutang & Kasbon"
+        description="Kelola transaksi tempo/bon, catat pelunasan bertahap, dan pantau tagihan pelanggan tanpa batasan dengan paket Pro."
+        icon="hand-coins"
+    />
+@else
 <div class="space-y-4 sm:space-y-6">
     <div class="grid grid-cols-2 gap-2.5 sm:gap-4 max-w-xl">
         <x-dashboard.stat title="Total kasbon belum lunas" :value="Num::currency($totalDue)" icon="hand-coins" :tone="$totalDue > 0 ? 'amber' : 'slate'" />
@@ -79,4 +91,6 @@
             </form>
         @endif
     </x-modal>
+</div>
+@endif
 </div>

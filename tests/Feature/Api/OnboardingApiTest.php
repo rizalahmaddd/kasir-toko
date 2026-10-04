@@ -4,6 +4,7 @@ use App\Enums\StoreType;
 use App\Models\Category;
 use App\Models\Product;
 use App\Models\Sale;
+use App\Models\Setting;
 use App\Support\StorePresets;
 
 beforeEach(function () {
@@ -116,11 +117,11 @@ it('applies a preset with custom categories and settings via api', function () {
             'allow_credit' => false,
         ],
     ])->assertOk()
-      ->assertJsonPath('data.categories_created', 1);
+        ->assertJsonPath('data.categories_created', 1);
 
     expect(Category::query()->pluck('name')->all())->toBe(['Kopi'])
-        ->and(\App\Models\Setting::get('pos.tax_enabled'))->toBe('1')
-        ->and(\App\Models\Setting::get('pos.tax_rate'))->toBe('10')
-        ->and(\App\Models\Setting::get('pos.allow_negative_stock'))->toBe('1')
-        ->and(\App\Models\Setting::get('pos.allow_credit'))->toBe('0');
+        ->and(Setting::get('pos.tax_enabled'))->toBe('1')
+        ->and(Setting::get('pos.tax_rate'))->toBe('10')
+        ->and(Setting::get('pos.allow_negative_stock'))->toBe('1')
+        ->and(Setting::get('pos.allow_credit'))->toBe('0');
 });

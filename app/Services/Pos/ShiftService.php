@@ -3,6 +3,7 @@
 namespace App\Services\Pos;
 
 use App\Enums\CashMovementType;
+use App\Events\CashShiftClosed;
 use App\Models\CashMovement;
 use App\Models\CashShift;
 use App\Models\User;
@@ -51,14 +52,18 @@ class ShiftService
 
             $expected = $locked->summary()['expected'];
 
+            $diff = $countedCash - $expected;
+
             $locked->update([
                 'closed_at' => now(),
                 'closed_by' => $closer->id,
                 'expected_cash' => $expected,
                 'counted_cash' => $countedCash,
-                'cash_difference' => $countedCash - $expected,
+                'cash_difference' => $diff,
                 'closing_note' => $note,
             ]);
+
+            CashShiftClosed::dispatch($locked, $closer);
 
             return $locked;
         });

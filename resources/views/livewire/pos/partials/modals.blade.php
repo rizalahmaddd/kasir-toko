@@ -222,41 +222,72 @@
 
 {{-- Pasangkan layar pelanggan --}}
 <x-modal name="pos-display" max-width="2xl">
-    <div class="p-5 sm:p-6 space-y-5">
-        <x-modal-header title="Layar pelanggan" icon="monitor-smartphone" closeable>
-            Layar yang menghadap pembeli: menampilkan belanjaan, total, kembalian, dan QRIS bernominal.
-        </x-modal-header>
+    @php
+        $currentTenant = app(\App\Support\CurrentTenant::class)->get();
+    @endphp
 
-        <div class="grid sm:grid-cols-2 gap-3">
-            <button type="button" @click="openDisplayWindow()" class="text-left rounded-xl border border-slate-800 bg-slate-950/60 hover:border-emerald-500/40 p-4 space-y-1.5">
-                <span class="flex items-center gap-2 text-sm font-bold text-slate-100"><i data-lucide="app-window" class="w-4 h-4 text-emerald-400"></i> Monitor kedua</span>
-                <span class="block text-[11px] text-slate-400">Buka jendela baru di perangkat ini, seret ke monitor pembeli, lalu ketuk tombol layar penuh.</span>
-            </button>
-            <div class="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-1.5">
-                <span class="flex items-center gap-2 text-sm font-bold text-slate-100"><i data-lucide="tablet-smartphone" class="w-4 h-4 text-emerald-400"></i> Perangkat lain</span>
-                <span class="block text-[11px] text-slate-400">Pindai QR di bawah dengan kamera tablet/HP pembeli, atau buka tautannya di browser perangkat itu. Tidak perlu login.</span>
+    @if ($currentTenant && ! $currentTenant->isPro())
+        <div class="p-6 sm:p-8 text-center space-y-5">
+            <div class="w-16 h-16 rounded-2xl bg-gradient-to-br from-amber-500/20 to-amber-600/10 border border-amber-500/30 flex items-center justify-center mx-auto shadow-lg shadow-amber-500/10">
+                <i data-lucide="sparkles" class="w-8 h-8 text-amber-400"></i>
+            </div>
+            <div class="space-y-2 max-w-md mx-auto">
+                <span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider bg-amber-500/10 text-amber-400 border border-amber-500/20">
+                    Fitur Layar Khusus Pro
+                </span>
+                <h3 class="text-xl font-bold text-slate-100">Layar Pelanggan (Customer Display)</h3>
+                <p class="text-sm text-slate-400 leading-relaxed">
+                    Tampilkan keranjang belanja realtime, total nominal belanja, dan QRIS dinamis langsung di monitor kedua atau tablet menghadap pembeli.
+                </p>
+            </div>
+            <div class="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
+                <a href="{{ route('settings.subscription') }}" wire:navigate
+                    class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold text-sm shadow-md shadow-amber-500/20 transition">
+                    <i data-lucide="sparkles" class="w-4 h-4"></i>
+                    Upgrade ke Pro Sekarang
+                </a>
+                <x-secondary-button @click="$dispatch('close-modal', 'pos-display')">
+                    Tutup
+                </x-secondary-button>
             </div>
         </div>
+    @else
+        <div class="p-5 sm:p-6 space-y-5">
+            <x-modal-header title="Layar pelanggan" icon="monitor-smartphone" closeable>
+                Layar yang menghadap pembeli: menampilkan belanjaan, total, kembalian, dan QRIS bernominal.
+            </x-modal-header>
 
-        <p x-show="display.loading" class="text-xs text-slate-400">Menyiapkan tautan…</p>
-
-        <template x-if="display.link">
-            <div class="flex flex-col sm:flex-row items-center gap-4 rounded-xl border border-slate-800 p-4">
-                <div class="w-40 h-40 shrink-0 bg-white rounded-lg p-2 [&>svg]:w-full [&>svg]:h-full" x-html="display.link.qr"></div>
-                <div class="min-w-0 flex-1 space-y-2 w-full">
-                    <p class="text-[11px] text-slate-400">Tautan layar Anda</p>
-                    <p class="font-mono text-[11px] text-slate-200 break-all select-all bg-slate-950 border border-slate-800 rounded-lg p-2" x-text="display.link.url"></p>
-                    <div class="flex flex-wrap gap-2">
-                        <x-secondary-button size="sm" @click="copyDisplayLink()">
-                            <i data-lucide="copy" class="w-3.5 h-3.5"></i> Salin Tautan
-                        </x-secondary-button>
-                        <x-secondary-button size="sm" tone="danger" @click="loadDisplayLink(true)" x-bind:disabled="display.loading">
-                            <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Ganti Kode
-                        </x-secondary-button>
-                    </div>
-                    <p class="text-[11px] text-slate-400">Siapa pun yang memegang tautan ini bisa melihat keranjang Anda. Tekan Ganti Kode kalau perangkat layar hilang atau dipakai orang lain.</p>
+            <div class="grid sm:grid-cols-2 gap-3">
+                <button type="button" @click="openDisplayWindow()" class="text-left rounded-xl border border-slate-800 bg-slate-950/60 hover:border-emerald-500/40 p-4 space-y-1.5">
+                    <span class="flex items-center gap-2 text-sm font-bold text-slate-100"><i data-lucide="app-window" class="w-4 h-4 text-emerald-400"></i> Monitor kedua</span>
+                    <span class="block text-[11px] text-slate-400">Buka jendela baru di perangkat ini, seret ke monitor pembeli, lalu ketuk tombol layar penuh.</span>
+                </button>
+                <div class="rounded-xl border border-slate-800 bg-slate-950/60 p-4 space-y-1.5">
+                    <span class="flex items-center gap-2 text-sm font-bold text-slate-100"><i data-lucide="tablet-smartphone" class="w-4 h-4 text-emerald-400"></i> Perangkat lain</span>
+                    <span class="block text-[11px] text-slate-400">Pindai QR di bawah dengan kamera tablet/HP pembeli, atau buka tautannya di browser perangkat itu. Tidak perlu login.</span>
                 </div>
             </div>
-        </template>
-    </div>
+
+            <p x-show="display.loading" class="text-xs text-slate-400">Menyiapkan tautan…</p>
+
+            <template x-if="display.link">
+                <div class="flex flex-col sm:flex-row items-center gap-4 rounded-xl border border-slate-800 p-4">
+                    <div class="w-40 h-40 shrink-0 bg-white rounded-lg p-2 [&>svg]:w-full [&>svg]:h-full" x-html="display.link.qr"></div>
+                    <div class="min-w-0 flex-1 space-y-2 w-full">
+                        <p class="text-[11px] text-slate-400">Tautan layar Anda</p>
+                        <p class="font-mono text-[11px] text-slate-200 break-all select-all bg-slate-950 border border-slate-800 rounded-lg p-2" x-text="display.link.url"></p>
+                        <div class="flex flex-wrap gap-2">
+                            <x-secondary-button size="sm" @click="copyDisplayLink()">
+                                <i data-lucide="copy" class="w-3.5 h-3.5"></i> Salin Tautan
+                            </x-secondary-button>
+                            <x-secondary-button size="sm" tone="danger" @click="loadDisplayLink(true)" x-bind:disabled="display.loading">
+                                <i data-lucide="refresh-cw" class="w-3.5 h-3.5"></i> Ganti Kode
+                            </x-secondary-button>
+                        </div>
+                        <p class="text-[11px] text-slate-400">Siapa pun yang memegang tautan ini bisa melihat keranjang Anda. Tekan Ganti Kode kalau perangkat layar hilang atau dipakai orang lain.</p>
+                    </div>
+                </div>
+            </template>
+        </div>
+    @endif
 </x-modal>

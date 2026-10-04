@@ -147,9 +147,14 @@ new class extends Component {
                                     <div x-show="!collapsed && activeGroup === '{{ $item['key'] }}'" data-rail-hidden @style(['display: none' => $initialGroup !== $item['key']]) x-collapse.duration.200ms>
                                         <div class="ml-3 pl-3 border-l border-slate-800 mt-0.5 space-y-0.5">
                                             @foreach ($item['children'] as $link)
-                                                <x-nav-link sub :href="route($link['route'])" :active="\App\Support\Navigation::isActive($link)" wire:navigate>
-                                                    <i data-lucide="{{ $link['icon'] }}" class="w-3.5 h-3.5"></i>
-                                                    <span>{{ $link['label'] }}</span>
+                                                <x-nav-link sub :href="route($link['route'])" :active="\App\Support\Navigation::isActive($link)" wire:navigate class="justify-between">
+                                                    <div class="flex items-center gap-2 min-w-0">
+                                                        <i data-lucide="{{ $link['icon'] }}" class="w-3.5 h-3.5 shrink-0"></i>
+                                                        <span class="truncate">{{ $link['label'] }}</span>
+                                                    </div>
+                                                    @if ($link['pro'] ?? false)
+                                                        <span class="px-1.5 py-0.2 text-[9px] font-bold tracking-wider rounded bg-gradient-to-r from-amber-500/20 to-orange-500/20 text-amber-300 border border-amber-500/30 shrink-0">PRO</span>
+                                                    @endif
                                                 </x-nav-link>
                                             @endforeach
                                         </div>
@@ -158,13 +163,18 @@ new class extends Component {
                             @else
                                 @php $isActive = \App\Support\Navigation::isActive($item); @endphp
                                 <a href="{{ route($item['route']) }}" wire:navigate @class([
-                                    'flex items-center gap-2.5 min-h-[44px] md:min-h-[36px] px-2.5 py-2 rounded-lg text-sm font-medium transition focus:outline-none',
+                                    'flex items-center justify-between gap-2.5 min-h-[44px] md:min-h-[36px] px-2.5 py-2 rounded-lg text-sm font-medium transition focus:outline-none',
                                     'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20' => $isActive,
                                     'text-slate-400 border border-transparent hover:bg-slate-800/60 hover:text-slate-200' => ! $isActive,
                                 ])
                                     :title="collapsed ? @js($item['label']) : ''">
-                                    <i data-lucide="{{ $item['icon'] }}" class="w-4 h-4 shrink-0"></i>
-                                    <span x-show="!collapsed" data-rail-hidden class="truncate">{{ $item['label'] }}</span>
+                                    <div class="flex items-center gap-2.5 min-w-0">
+                                        <i data-lucide="{{ $item['icon'] }}" class="w-4 h-4 shrink-0"></i>
+                                        <span x-show="!collapsed" data-rail-hidden class="truncate">{{ $item['label'] }}</span>
+                                    </div>
+                                    @if ($item['pro'] ?? false)
+                                        <span x-show="!collapsed" data-rail-hidden class="px-1.5 py-0.2 text-[9px] font-bold tracking-wider rounded bg-gradient-to-r from-amber-500/20 to-orange-500/20 text-amber-300 border border-amber-500/30 shrink-0">PRO</span>
+                                    @endif
                                 </a>
                             @endif
                         @endforeach
@@ -172,6 +182,43 @@ new class extends Component {
                 </div>
             @endforeach
         </nav>
+
+        @php
+            $currentTenant = app(\App\Support\CurrentTenant::class)->get();
+        @endphp
+
+        @if ($currentTenant && auth()->user()->isSuperAdmin())
+            <!-- Subscription Status Widget -->
+            <div class="px-2.5 py-2 border-t border-slate-800/80 bg-slate-900/40 shrink-0">
+                <a href="{{ route('settings.subscription') }}" wire:navigate
+                    class="block rounded-xl border {{ $currentTenant->isPro() ? 'border-amber-500/30 bg-gradient-to-br from-amber-500/10 via-amber-500/5 to-transparent hover:border-amber-500/50' : 'border-emerald-500/30 bg-gradient-to-br from-emerald-500/10 via-emerald-500/5 to-transparent hover:border-emerald-500/50' }} p-2.5 transition group shadow-xs">
+                    <div x-show="!collapsed" data-rail-hidden>
+                        <div class="flex items-center justify-between gap-1.5 mb-1">
+                            <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-extrabold uppercase tracking-wider {{ $currentTenant->isPro() ? 'bg-amber-500/20 text-amber-300 border border-amber-500/30' : 'bg-emerald-500/20 text-emerald-300 border border-emerald-500/30' }}">
+                                <i data-lucide="{{ $currentTenant->isPro() ? 'sparkles' : 'shield-check' }}" class="w-3 h-3"></i>
+                                {{ $currentTenant->isOnTrial() ? 'Trial' : ($currentTenant->isPro() ? 'Paket Pro' : 'Paket Gratis') }}
+                            </span>
+                            <span class="text-[10px] font-bold text-emerald-400 group-hover:translate-x-0.5 transition-transform flex items-center">
+                                {{ $currentTenant->isPro() ? 'Perpanjang' : 'Upgrade' }} &rarr;
+                            </span>
+                        </div>
+                        <p class="text-[11px] text-slate-300 truncate font-medium">
+                            @if ($currentTenant->isOnTrial())
+                                {{ max(0, (int) ceil(now()->diffInHours($currentTenant->accessEndsAt(), false) / 24)) }} hari lagi tersisa
+                            @elseif ($currentTenant->isPro())
+                                Aktif s/d {{ $currentTenant->accessEndsAt()?->format('d M Y') }}
+                            @else
+                                Fitur kasir esensial aktif
+                            @endif
+                        </p>
+                    </div>
+                    <div x-show="collapsed" class="flex justify-center" :title="'Langganan: {{ $currentTenant->planLabel() }}'">
+                        <i data-lucide="{{ $currentTenant->isPro() ? 'sparkles' : 'credit-card' }}"
+                           class="w-4 h-4 {{ $currentTenant->isPro() ? 'text-amber-400' : 'text-emerald-400' }}"></i>
+                    </div>
+                </a>
+            </div>
+        @endif
 
         <!-- User footer -->
         <div class="sidebar-user shrink-0 border-t border-slate-800/80" x-data="{
@@ -199,7 +246,7 @@ new class extends Component {
                     <div x-show="!collapsed" data-rail-hidden class="truncate flex-1 min-w-0">
                         <div class="font-semibold text-xs text-slate-200 truncate">{{ auth()->user()->name }}</div>
                         <div class="text-[10px] text-slate-500 truncate">
-                            {{ auth()->user()->getRoleNames()->map(fn($r) => Str::title($r))->join(', ') ?: __('Belum ada peran') }}
+                            {{ auth()->user()->getRoleNames()->map(fn($r) => Str::title((string) $r))->join(', ') ?: __('Belum ada peran') }}
                         </div>
                     </div>
                     <i x-show="!collapsed" data-rail-hidden data-lucide="chevrons-up-down"
@@ -215,6 +262,12 @@ new class extends Component {
                     class="absolute bottom-full left-2 right-2 mb-1.5 rounded-xl shadow-xl bg-slate-900 border border-slate-800 overflow-hidden z-[60]"
                     :style="menuStyle" style="display: none;" @click="open = false">
                     <x-dropdown-link :href="route('profile')" wire:navigate>{{ __('Profil Saya') }}</x-dropdown-link>
+                    @if (auth()->user()->isSuperAdmin())
+                        <x-dropdown-link :href="route('settings.subscription')" wire:navigate class="text-amber-400 hover:text-amber-300 flex items-center justify-between">
+                            <span>{{ __('Paket & Langganan') }}</span>
+                            <span class="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-400/20 text-amber-300 border border-amber-400/30">PRO</span>
+                        </x-dropdown-link>
+                    @endif
                     <div class="border-t border-slate-800/80">
                         <button wire:click="logout" class="w-full text-start">
                             <x-dropdown-link
@@ -251,9 +304,14 @@ new class extends Component {
                         </div>
                         <div class="space-y-0.5" @click="flyoutGroup = null">
                             @foreach ($item['children'] as $link)
-                                <x-nav-link sub :href="route($link['route'])" :active="\App\Support\Navigation::isActive($link)" wire:navigate>
-                                    <i data-lucide="{{ $link['icon'] }}" class="w-3.5 h-3.5"></i>
-                                    <span>{{ $link['label'] }}</span>
+                                <x-nav-link sub :href="route($link['route'])" :active="\App\Support\Navigation::isActive($link)" wire:navigate class="justify-between">
+                                    <div class="flex items-center gap-2 min-w-0">
+                                        <i data-lucide="{{ $link['icon'] }}" class="w-3.5 h-3.5 shrink-0"></i>
+                                        <span class="truncate">{{ $link['label'] }}</span>
+                                    </div>
+                                    @if ($link['pro'] ?? false)
+                                        <span class="px-1.5 py-0.2 text-[9px] font-bold tracking-wider rounded bg-gradient-to-r from-amber-500/20 to-orange-500/20 text-amber-300 border border-amber-500/30 shrink-0">PRO</span>
+                                    @endif
                                 </x-nav-link>
                             @endforeach
                         </div>

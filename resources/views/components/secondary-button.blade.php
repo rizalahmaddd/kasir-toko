@@ -1,4 +1,4 @@
-@props(['size' => 'md', 'tone' => 'default'])
+@props(['size' => 'md', 'tone' => 'default', 'href' => null])
 
 @php
     $sizeClasses = match ($size) {
@@ -11,8 +11,15 @@
         'emerald' => 'border-emerald-500/30 text-emerald-400 focus:ring-emerald-500',
         default => 'border-slate-700 text-slate-300 focus:ring-emerald-500',
     };
+    $classes = 'inline-flex flex-row items-center justify-center gap-2 whitespace-nowrap min-h-[44px] '.$sizeClasses." bg-slate-800 border {$toneClasses} rounded-lg font-semibold hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-slate-900 disabled:opacity-50 transition ease-in-out duration-150 cursor-pointer";
 @endphp
 
-<button {{ $attributes->merge(['type' => 'button', 'class' => 'inline-flex flex-row items-center justify-center gap-2 whitespace-nowrap min-h-[44px] '.$sizeClasses." bg-slate-800 border {$toneClasses} rounded-lg font-semibold hover:bg-slate-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-offset-slate-900 disabled:opacity-50 transition ease-in-out duration-150 cursor-pointer"]) }}>
-    {{ $slot }}
-</button>
+@if ($href)
+    <a href="{{ $href }}" {{ $attributes->merge(['class' => $classes]) }}>
+        {{ $slot }}
+    </a>
+@else
+    <button {{ $attributes->merge(['type' => 'button', 'class' => $classes]) }}>
+        {{ $slot }}
+    </button>
+@endif

@@ -13,9 +13,10 @@ return [
     | tetap dicatat manual oleh admin platform.
     */
     'plans' => [
-        'trial' => ['label' => 'Uji Coba', 'price' => null, 'max_users' => 3, 'max_products' => 100],
-        'basic' => ['label' => 'Basic', 'price' => null, 'max_users' => 3, 'max_products' => 1000],
-        'pro' => ['label' => 'Pro', 'price' => null, 'max_users' => null, 'max_products' => null],
+        'trial' => ['label' => 'Uji Coba Pro', 'price' => null, 'max_users' => null, 'max_products' => null],
+        'free' => ['label' => 'Gratis', 'price' => 0, 'max_users' => null, 'max_products' => null],
+        'pro' => ['label' => 'Pro', 'price' => 20000, 'yearly_price' => 199000, 'max_users' => null, 'max_products' => null],
+        'lifetime' => ['label' => 'Lifetime (Permanen)', 'price' => 499000, 'yearly_price' => null, 'max_users' => null, 'max_products' => null],
     ],
 
 ];

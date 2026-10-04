@@ -27,6 +27,8 @@ class MasterDataSeeder extends Seeder
             Customer::firstOrCreate(['code' => $code], $attributes);
         }
 
-        Customer::factory()->count(20)->create();
+        if (Customer::count() < 10) {
+            Customer::factory()->count(20)->create();
+        }
     }
 }

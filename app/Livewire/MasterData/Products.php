@@ -9,6 +9,7 @@ use App\Models\Category;
 use App\Models\Product;
 use App\Services\DocumentNumberGenerator;
 use App\Services\Pos\StockService;
+use App\Services\ProductImportService;
 use App\Support\CurrentTenant;
 use App\Support\NumberFormatter;
 use App\Support\PlanLimits;
@@ -64,11 +65,48 @@ class Products extends Component
 
     public bool $removeImage = false;
 
+    /** @var TemporaryUploadedFile|null */
+    public $importFile = null;
+
+    /** @var array{imported: int, skipped: int, errors: list<string>}|null */
+    public ?array $importSummary = null;
+
     public const UNITS = ['pcs', 'bks', 'btl', 'dus', 'pak', 'kg', 'gram', 'liter', 'ml', 'porsi', 'gelas', 'lusin', 'sachet', 'lembar', 'meter'];
 
     public function mount(): void
     {
         $this->search = mb_substr((string) request()->query('search', ''), 0, 100);
+    }
+
+    public function openImportModal(): void
+    {
+        $this->authorizeManage();
+        $this->importFile = null;
+        $this->importSummary = null;
+        $this->dispatch('open-modal', 'import-products-modal');
+    }
+
+    public function downloadTemplate(ProductImportService $importer)
+    {
+        $this->authorizeManage();
+
+        return $importer->downloadTemplate();
+    }
+
+    public function processImport(ProductImportService $importer): void
+    {
+        $this->authorizeManage();
+
+        $this->validate([
+            'importFile' => ['required', 'file', 'mimes:xlsx,xls,csv,txt', 'max:5120'],
+        ], [], ['importFile' => 'file import']);
+
+        $result = $importer->import($this->importFile);
+        $this->importSummary = $result;
+
+        if ($result['imported'] > 0) {
+            $this->notify("Berhasil mengimpor {$result['imported']} produk.");
+        }
     }
 
     public function updatingCategoryFilter(): void

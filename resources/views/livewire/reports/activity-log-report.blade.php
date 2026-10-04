@@ -2,6 +2,8 @@
     use App\Support\Audit\AuditTrail;
     use App\Support\NumberFormatter;
 
+    $currentTenant = app(\App\Support\CurrentTenant::class)->get();
+
     $eventColor = fn (?string $event) => match ($event) {
         'created' => 'emerald',
         'updated', 'password_reset' => 'sky',
@@ -11,6 +13,15 @@
     };
 @endphp
 
+<div>
+@if ($currentTenant && ! $currentTenant->isPro())
+    <x-pro-paywall
+        title="Log Aktivitas & Audit Trail Khusus Pro"
+        feature="Log Aktivitas & Audit Trail"
+        description="Pantau riwayat perubahan data, jejak audit, aktivitas kasir, dan keamanan akun toko Anda secara transparan dengan paket Pro."
+        icon="scroll-text"
+    />
+@else
 <div class="space-y-4 sm:space-y-6">
     <div class="bg-slate-900/90 border border-slate-800/80 rounded-2xl p-4 sm:p-5">
         <div class="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
@@ -272,4 +283,6 @@
             </div>
         @endif
     </x-modal>
+</div>
+@endif
 </div>

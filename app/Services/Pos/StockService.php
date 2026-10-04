@@ -7,6 +7,7 @@ use App\Events\ProductChanged;
 use App\Models\Product;
 use App\Models\StockMovement;
 use App\Models\User;
+use App\Services\StockAlertNotifier;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 
@@ -25,6 +26,8 @@ class StockService
         // broadcast untuk setiap barang di setiap transaksi.
         $product->stock = $after;
         $product->saveQuietly();
+
+        app(StockAlertNotifier::class)->notifyIfNeeded($product, $before, $after);
 
         return StockMovement::create([
             'product_id' => $product->id,

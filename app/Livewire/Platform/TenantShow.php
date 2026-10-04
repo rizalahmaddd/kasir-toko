@@ -13,6 +13,7 @@ use App\Support\CurrentTenant;
 use App\Support\SaasPlans;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Validation\Rule;
@@ -147,6 +148,31 @@ class TenantShow extends Component
 
         $this->dispatch('close-modal', 'revoke-sessions');
         $this->notify('Semua pengguna toko ini dikeluarkan dari web dan aplikasi mobile.');
+    }
+
+    public function impersonate(): void
+    {
+        $this->authorizeManage();
+
+        $owner = $this->tenant->owner();
+        abort_if($owner === null, 404, 'Toko ini belum memiliki akun pemilik.');
+
+        $admin = auth()->user();
+        $adminId = $admin->id;
+
+        activity('platform')
+            ->performedOn($this->tenant)
+            ->event('impersonate_start')
+            ->withProperties(['admin_id' => $adminId, 'owner_id' => $owner->id])
+            ->log("Admin platform {$admin->name} mulai masuk sebagai toko {$this->tenant->name}.");
+
+        Auth::login($owner);
+        if (request()->hasSession()) {
+            request()->session()->regenerate();
+        }
+        session(['impersonator_id' => $adminId]);
+
+        $this->redirectRoute('dashboard');
     }
 
     /**

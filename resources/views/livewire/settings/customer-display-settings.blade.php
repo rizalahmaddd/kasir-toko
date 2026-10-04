@@ -1,3 +1,16 @@
+@php
+    $currentTenant = app(\App\Support\CurrentTenant::class)->get();
+@endphp
+
+<div>
+@if ($currentTenant && ! $currentTenant->isPro())
+    <x-pro-paywall
+        title="Layar Pelanggan (Customer Display) Khusus Pro"
+        feature="Layar Pelanggan (Customer Display)"
+        description="Gunakan monitor kedua atau smartphone/tablet sebagai layar interaktif pembeli dengan QRIS dinamis, slideshow promo, dan rincian struk real-time."
+        icon="monitor-smartphone"
+    />
+@else
 <div class="space-y-4 sm:space-y-6">
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <p class="text-xs text-slate-400 max-w-2xl">Layar kedua yang menghadap pembeli. Kasir menghubungkannya dari tombol <strong class="text-slate-300">Layar Pelanggan</strong> di layar kasir: sebagai jendela di monitor kedua, atau di tablet/HP lain dengan memindai QR.</p>
@@ -110,4 +123,6 @@
             <p class="text-[11px] text-slate-400">Saat kasir menambah barang, layar berganti ke daftar belanja dan total. Saat pembayaran QRIS, QR bernominal tampil besar di tengah.</p>
         </aside>
     </form>
+</div>
+@endif
 </div>

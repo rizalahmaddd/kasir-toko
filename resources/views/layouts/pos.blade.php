@@ -27,6 +27,6 @@
     <body class="h-full font-sans antialiased bg-slate-950 text-slate-100 overflow-hidden">
         {{ $slot }}
 
-        <x-toast-container />
+        <x-toast-container position="top-center" />
     </body>
 </html>

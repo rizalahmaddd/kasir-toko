@@ -52,7 +52,7 @@ Route::middleware('can:pos.sell')->group(function () {
     });
 });
 
-Route::prefix('receivables')->name('receivables.')->middleware(['can:receivables.manage', 'feature:pos.receivables'])->group(function () {
+Route::prefix('receivables')->name('receivables.')->middleware(['can:receivables.manage', 'feature:pos.receivables', 'pro'])->group(function () {
     Route::get('/', [ReceivableController::class, 'index'])->name('index');
     Route::post('{sale}/payments', [ReceivableController::class, 'pay'])->name('payments.store');
 });

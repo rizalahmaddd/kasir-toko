@@ -84,6 +84,7 @@ class CustomerDisplayController extends Controller
     public function push(Request $request): Response
     {
         abort_unless(CustomerDisplaySettings::enabled() && Features::enabled('pos.customer-display'), 404);
+        abort_if($request->user()->tenant && ! $request->user()->tenant->isPro(), 403);
 
         $user = $request->user();
         $state = $this->normalize($request->all());
@@ -108,7 +109,7 @@ class CustomerDisplayController extends Controller
         $user = User::query()->where('display_key', $key)->firstOrFail();
         app(CurrentTenant::class)->set($user->tenant_id);
 
-        abort_unless(Features::enabled('pos.customer-display') && CustomerDisplaySettings::enabled(), 404);
+        abort_unless(Features::enabled('pos.customer-display') && CustomerDisplaySettings::enabled() && ($user->tenant?->isPro() ?? true), 404);
 
         return $user;
     }

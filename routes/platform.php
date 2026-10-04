@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\BackupDownloadController;
+use App\Http\Controllers\PlatformImpersonationController;
 use App\Http\Controllers\PlatformTenantExportController;
 use App\Livewire\Platform\ActivityLog;
 use App\Livewire\Platform\Admins;
@@ -25,3 +26,7 @@ Route::middleware(['auth', 'verified', 'can:manage-platform'])->prefix('platform
     Route::get('backup', Backups::class)->name('backups');
     Route::get('backup/{file}/unduh', BackupDownloadController::class)->name('backups.download');
 });
+
+// Endpoint keluar dari mode impersonate toko (dapat dipanggil oleh user tenant yang di-impersonate)
+Route::middleware(['auth'])->post('platform/keluar-impersonate', [PlatformImpersonationController::class, 'leave'])
+    ->name('platform.impersonate.leave');

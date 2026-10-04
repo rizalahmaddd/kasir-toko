@@ -23,10 +23,14 @@ class NotificationResource extends JsonResource
         'master-data.customers.show' => 'customer',
         'sales.show' => 'sale',
         'shifts.show' => 'shift',
+        'inventory.stock' => 'inventory',
+        'master-data.products' => 'products',
+        'receivables.index' => 'receivables',
+        'settings.subscription' => 'subscription',
     ];
 
     /**
-     * @return array{id: string, type: string, message: string|null, icon: string|null, color: string|null, target: array{type: string, id: int}|null, read_at: string|null, created_at: string}
+     * @return array{id: string, type: string, message: string|null, icon: string|null, color: string|null, target: array{type: string, id: int|null}|null, read_at: string|null, created_at: string}
      */
     public function toArray(Request $request): array
     {
@@ -43,7 +47,7 @@ class NotificationResource extends JsonResource
     }
 
     /**
-     * @return array{type: string, id: int}|null
+     * @return array{type: string, id: int|null}|null
      */
     public static function targetOf(?string $url): ?array
     {
@@ -60,6 +64,6 @@ class NotificationResource extends JsonResource
         $type = self::TARGETS[$route->getName()] ?? null;
         $id = collect($route->parameters())->first();
 
-        return $type && is_numeric($id) ? ['type' => $type, 'id' => (int) $id] : null;
+        return $type ? ['type' => $type, 'id' => is_numeric($id) ? (int) $id : null] : null;
     }
 }

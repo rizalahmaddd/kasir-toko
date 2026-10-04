@@ -40,7 +40,12 @@
                     <x-secondary-button size="sm" wire:click="openChangePlan">
                         <i data-lucide="layers" class="w-4 h-4"></i> Ubah Paket
                     </x-secondary-button>
-                    <x-secondary-button size="sm" data-href="{{ route('platform.tenants.export', $tenant) }}" x-on:click="window.location.href = $el.dataset.href">
+                    @if ($owner)
+                        <x-secondary-button size="sm" wire:click="impersonate" wire:confirm="Masuk ke aplikasi sebagai pemilik toko {{ $tenant->name }} untuk melihat atau membantu kendala mereka?">
+                            <i data-lucide="user-check" class="w-4 h-4"></i> Masuk Sebagai Toko
+                        </x-secondary-button>
+                    @endif
+                    <x-secondary-button :href="route('platform.tenants.export', $tenant)" download size="sm">
                         <i data-lucide="download" class="w-4 h-4"></i> Ekspor Data
                     </x-secondary-button>
                     <x-secondary-button size="sm" x-on:click="$dispatch('open-modal', 'revoke-sessions')">

@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Events\TenantRegistered;
 use App\Models\Setting;
 use App\Models\Tenant;
 use App\Models\User;
@@ -37,13 +38,15 @@ class TenantProvisioner
                 'trial_ends_at' => now()->addDays(SaasSettings::trialDays()),
             ]);
 
-            $user = $this->currentTenant->run($tenant, function () use ($shopName, $owner) {
+            $user = $this->currentTenant->run($tenant, function () use ($tenant, $shopName, $owner) {
                 $this->seedRoles();
                 Setting::put('company_name', $shopName);
 
                 $user = User::query()->create($owner);
                 $user->forceFill(['email_verified_at' => now()])->save();
                 $user->assignRole('superadmin');
+
+                TenantRegistered::dispatch($tenant, $user);
 
                 return $user;
             });

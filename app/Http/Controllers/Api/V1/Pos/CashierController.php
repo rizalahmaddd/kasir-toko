@@ -16,19 +16,19 @@ use App\Models\Category;
 use App\Models\Customer;
 use App\Models\HeldOrder;
 use App\Models\Product;
+use App\Models\Setting;
 use App\Services\DocumentNumberGenerator;
 use App\Services\Pos\SaleService;
 use App\Support\OpenApi\Attributes\ApiQuery;
 use App\Support\OpenApi\Attributes\ApiResponse;
 use App\Support\OpenApi\Attributes\ApiTag;
 use App\Support\PosSettings;
-use App\Models\Setting;
 use App\Support\Qris;
-use Illuminate\Support\Facades\Gate;
-use Illuminate\Validation\Rule;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
+use Illuminate\Support\Facades\Gate;
+use Illuminate\Validation\Rule;
 
 #[ApiTag('Kasir', 'Kasir & Penjualan', 'Alur layar kasir: ambil konfigurasi, katalog produk, pilih pelanggan, lalu checkout. Shift harus dibuka dulu (lihat Shift Saya).')]
 class CashierController extends Controller

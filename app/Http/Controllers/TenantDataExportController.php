@@ -11,6 +11,7 @@ class TenantDataExportController extends Controller
     public function __invoke(TenantDataExporter $exporter, CurrentTenant $currentTenant): BinaryFileResponse
     {
         abort_unless(auth()->user()->isSuperAdmin(), 403);
+        abort_if($currentTenant->get() && ! $currentTenant->get()->isPro(), 403, 'Fitur ekspor data toko hanya tersedia untuk paket Pro.');
 
         $path = $exporter->export();
         $name = 'data-'.($currentTenant->get()?->slug ?? 'toko').'-'.now()->format('Ymd-His').'.zip';

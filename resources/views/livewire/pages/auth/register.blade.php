@@ -30,6 +30,8 @@ new #[Layout('layouts.guest')] class extends Component
 
     public string $captchaToken = '';
 
+    public bool $agree_terms = true;
+
     /**
      * Daftar toko baru beserta akun pemiliknya, lalu langsung masuk ke persiapan toko.
      */
@@ -47,7 +49,16 @@ new #[Layout('layouts.guest')] class extends Component
         $this->email = strtolower(trim($this->email));
         $this->phone = filled($this->phone) ? User::normalizePhone($this->phone) : '';
 
-        $validated = $this->validate(RegisterRequest::accountRules(), User::identityValidationMessages(), ['shop_name' => 'nama toko']);
+        $rules = [
+            ...RegisterRequest::accountRules(),
+            'agree_terms' => ['accepted'],
+        ];
+        $messages = [
+            ...User::identityValidationMessages(),
+            'agree_terms.accepted' => 'Anda harus menyetujui Ketentuan Layanan dan Kebijakan Privasi.',
+        ];
+
+        $validated = $this->validate($rules, $messages, ['shop_name' => 'nama toko', 'agree_terms' => 'persetujuan layanan']);
 
         // Token Turnstile hanya berlaku sekali, jadi widget diminta membuat token baru setelah dicek.
         $captchaPassed = Turnstile::verify($this->captchaToken, request()->ip());
@@ -151,6 +162,19 @@ new #[Layout('layouts.guest')] class extends Component
                     <x-input-error :messages="$errors->get('captchaToken')" class="mt-1.5" />
                 </div>
             @endif
+
+            <div class="pt-1">
+                <label class="flex items-start gap-2.5 cursor-pointer">
+                    <input wire:model="agree_terms" id="agree_terms" type="checkbox" required class="mt-0.5 rounded border-slate-300 dark:border-slate-700 text-emerald-600 focus:ring-emerald-500 dark:bg-slate-900" />
+                    <span class="text-xs text-slate-600 dark:text-slate-400 select-none">
+                        Saya menyetujui
+                        <a href="{{ route('legal.terms') }}" target="_blank" class="font-medium text-emerald-600 dark:text-emerald-400 underline hover:text-emerald-700">Ketentuan Layanan</a>
+                        &amp;
+                        <a href="{{ route('legal.privacy') }}" target="_blank" class="font-medium text-emerald-600 dark:text-emerald-400 underline hover:text-emerald-700">Kebijakan Privasi</a>.
+                    </span>
+                </label>
+                <x-input-error :messages="$errors->get('agree_terms')" class="mt-1.5" />
+            </div>
 
             <div class="pt-2">
                 <x-primary-button class="w-full justify-center" wire:loading.attr="disabled">

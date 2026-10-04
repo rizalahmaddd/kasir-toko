@@ -1,11 +1,13 @@
 <?php
 
+use App\Livewire\Settings\DataExport;
 use App\Models\Customer;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\Tenant;
 use App\Services\TenantDataExporter;
 use App\Support\CurrentTenant;
+use Livewire\Livewire;
 use Spatie\Activitylog\Models\Activity;
 
 /**
@@ -51,11 +53,19 @@ it('lets the shop owner download every dataset of their own shop only', function
         ->and(Activity::query()->where('log_name', 'export')->exists())->toBeTrue();
 });
 
-it('shows what will be exported', function () {
+it('shows what will be exported and contains download link', function () {
     Product::factory()->count(3)->create();
     actingAsSuperAdmin();
 
-    $this->get(route('settings.data-export'))->assertOk()->assertSee('produk.csv')->assertSee('Unduh Data (ZIP)');
+    $this->get(route('settings.data-export'))
+        ->assertOk()
+        ->assertSee('produk.csv')
+        ->assertSee('Unduh Data (ZIP)')
+        ->assertSee(route('settings.data-export.download'));
+
+    Livewire::test(DataExport::class)
+        ->call('export')
+        ->assertFileDownloaded();
 });
 
 it('keeps the export to the shop owner', function () {

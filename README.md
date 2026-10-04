@@ -17,9 +17,9 @@ Aplikasi ini **multi-tenant (SaaS)**: banyak toko memakai satu instalasi dan sat
 - **Riwayat transaksi**: filter tanggal/status/metode/kasir, detail, pembatalan dengan alasan (stok & uang dikembalikan), ekspor.
 - **Piutang (kasbon)**: daftar transaksi belum lunas dan pencatatan pelunasan bertahap.
 - **Produk, kategori, stok**: HPP, margin, barcode, foto, batas stok minimum, stok masuk (HPP rata-rata tertimbang), stok keluar, stok opname, kartu stok.
-- **Laporan penjualan**: omzet, laba kotor, produk terlaris, per kategori, per kasir, per metode pembayaran.
+- **Laporan penjualan** (`/laporan/penjualan`): omzet, laba kotor, margin, produk terlaris, filter tanggal/kategori/kasir/metode pembayaran, grafik visualisasi tren interaktif, dan layout responsif yang rapi baik saat data sedikit maupun banyak.
 - **Pengaturan kasir**: metode pembayaran aktif, pajak, izin kasbon, izin stok minus, isi & lebar struk, cetak otomatis.
-- **Ekspor data toko** (`/pengaturan/ekspor-data`): pemilik toko mengunduh seluruh data tokonya sebagai ZIP berisi CSV (produk, kategori, pelanggan, pengguna, transaksi beserta item & pembayaran, shift, kas masuk/keluar, mutasi stok, pengaturan), termasuk data yang sudah dihapus. Angka ditulis mentah supaya bisa diolah ulang atau dipakai untuk pindah aplikasi.
+- **Ekspor data toko** (`/pengaturan/ekspor-data`): pemilik toko dapat mengunduh seluruh data tokonya sebagai ZIP berisi kumpulan CSV (produk, kategori, pelanggan, pengguna, transaksi beserta item & pembayaran, shift, kas masuk/keluar, mutasi kartu stok, pengaturan toko), termasuk data yang sudah dihapus secara soft-delete. Format data angka mentah agar mudah diolah di Excel atau dimigrasikan.
 
 ### Kasus yang sudah ditangani
 
@@ -46,7 +46,8 @@ Aplikasi ini **multi-tenant (SaaS)**: banyak toko memakai satu instalasi dan sat
 | Tenant / toko | Satu pelanggan layanan (tabel `tenants`). Semua data bisnis menempel ke toko lewat kolom `tenant_id`. |
 | Pemilik toko | Akun berperan `superadmin` di tokonya: semua menu toko, sakelar fitur, ekspor data. Peran ini tidak berlaku di toko lain. |
 | Admin platform | Akun tanpa toko (`users.tenant_id` kosong, `is_platform_admin`). Hanya bisa membuka [panel Platform](#panel-platform). |
-| Paket | Bawaan `trial`, `basic`, `pro` (nilai awal di `config/saas.php`), diatur dari Platform → Pengaturan Layanan beserta harga dan batas jumlah pengguna/produk (kosong = tanpa batas). |
+| Paket | `trial` (uji coba Pro 14 hari), `free` (Gratis/Esensial), `pro` (berbayar). Nilai awal di `config/saas.php`, dapat diatur dari Platform → Pengaturan Layanan. |
+| Fitur Pro | Fitur eksklusif paket Pro (piutang, laporan, ekspor data, layar pelanggan) dilindungi middleware `pro` (`EnsureProTenant`) di web dan API. Toko trial dianggap Pro selama masa aktifnya belum habis. |
 
 Username, email, dan nomor HP unik di seluruh layanan, jadi login tidak perlu kode toko. Kode/nama yang dipakai di dalam toko (SKU, barcode, kode pelanggan, nama kategori, nama peran, nomor transaksi & shift) cukup unik per toko, dan penomoran dokumen (`TRX-2026-0001`) berjalan sendiri-sendiri di tiap toko.
 
@@ -57,6 +58,8 @@ Username, email, dan nomor HP unik di seluruh layanan, jadi login tidak perlu ko
 3. **Toko diblokir** kalau dinonaktifkan admin platform atau masa aktifnya habis:
    - web: semua halaman dialihkan ke `/langganan`, aksi Livewire di halaman yang masih terbuka ditolak `402`;
    - API: `402` dengan `reason` (`tenant_suspended`, `trial_expired`, `subscription_expired`) dan `renewal` (kontak admin, cara bayar, harga paket dari Pengaturan Layanan); `auth/me` dan logout tetap bisa dipakai supaya aplikasi bisa menampilkan statusnya, dan `tenant.renewal` di `auth/me` terisi selama toko terblokir.
+   - Paket `free` **tidak diblokir** meski tanpa masa aktif; batas fungsionalitasnya hanya dari middleware `pro`.
+   - Setelah masa aktif habis ada **masa tenggang** (konfigurasikan via Platform → Pengaturan Layanan, `saas.grace_days`); selama masa tenggang toko masih bisa dipakai.
    Data toko tidak dihapus; begitu diaktifkan atau diperpanjang, toko langsung bisa dipakai lagi.
 4. **Batas paket** dicek saat menambah produk dan pengguna baru; data yang sudah ada tidak disentuh saat toko turun paket.
 
@@ -78,19 +81,23 @@ Preset bisa diterapkan lagi dari **Pengaturan → Perusahaan → Jenis Toko** se
 
 ### Panel Platform
 
-Admin platform langsung masuk ke `/platform`. Pembayaran langganan belum otomatis; semua perubahan langganan dilakukan manual dari panel ini.
+Admin platform langsung masuk ke `/platform`. Pembayaran langganan dapat dilakukan secara otomatis via QRIS SumoPod atau manual dari panel ini.
 
 | Menu | Isi |
 |---|---|
 | Dashboard (`/platform`) | Jumlah toko aktif, uji coba, habis, dan nonaktif; masa aktif yang habis dalam 7 hari; sebaran paket dan jenis toko; toko paling aktif; pendapatan langganan yang dicatat. Kartu angka membuka daftar yang sudah tersaring. |
-| Toko Pelanggan (`/platform/toko`) | Daftar toko dengan filter paket dan kondisi (bisa dipakai, habis dalam 7 hari, masa aktif habis, nonaktif), ekspor Excel/PDF/CSV, edit paket/masa aktif/status, tombol +30 hari. Nama toko membuka **Detail Toko**: pemilik, pemakaian vs batas paket, omzet, pengguna, riwayat langganan, perpanjang (7 hari–1 tahun), ubah paket, nonaktifkan/aktifkan, reset password pemilik, **Ekspor Data** (ZIP CSV seluruh data toko), dan **Keluarkan Semua Sesi** (sesi web, cookie "ingat saya", dan token mobile semua pengguna toko). |
-| Pembayaran (`/platform/pembayaran`) | Semua pembayaran langganan yang dicatat dari seluruh toko per periode, total, pencarian toko/catatan, ekspor. |
-| Log Aktivitas (`/platform/log-aktivitas`) | Jejak audit pengelola layanan: login admin platform, login gagal, perubahan langganan, paket, pengaturan, akses admin, reset password, ekspor data toko. Log internal toko tidak ikut tampil. |
+| Toko Pelanggan (`/platform/toko`) | Daftar toko dengan filter paket dan kondisi (bisa dipakai, habis dalam 7 hari, masa aktif habis, nonaktif), ekspor Excel/PDF/CSV, edit paket/masa aktif/status, tombol +30 hari. Nama toko membuka **Detail Toko**: pemilik, pemakaian vs batas paket, omzet, pengguna, riwayat langganan, perpanjang (7 hari–1 tahun), ubah paket, nonaktifkan/aktifkan, reset password pemilik, **Masuk Sebagai Toko** (impersonation untuk debugging), **Ekspor Data** (ZIP CSV seluruh data toko), dan **Keluarkan Semua Sesi**. |
+| Pembayaran (`/platform/pembayaran`) | Semua pembayaran langganan dari seluruh toko per periode, total, pencarian toko/catatan, ekspor. Termasuk invoice QRIS yang dibayar otomatis via SumoPod. |
+| Log Aktivitas (`/platform/log-aktivitas`) | Jejak audit pengelola layanan: login admin platform, login gagal, perubahan langganan, paket, pengaturan, akses admin, reset password, ekspor data toko, impersonation mulai/selesai. Log internal toko tidak ikut tampil. |
 | Admin Platform (`/platform/admin`) | Tambah/edit akun admin platform dan cabut aksesnya (sesi & tokennya ikut diputus). Akun tidak dihapus supaya jejak audit tetap utuh. |
 | Pengaturan Layanan (`/platform/pengaturan`) | Buka/tutup pendaftaran toko baru (web dan API), lama uji coba, kontak admin dan cara pembayaran yang tampil di halaman `/langganan` toko yang terblokir, serta **paket langganan**: nama, harga per bulan, batas pengguna/produk, tambah paket baru, hapus paket yang tidak dipakai. |
 | Backup & Restore (`/platform/backup`) | Backup database semua toko. |
 
 Setiap perpanjangan, ganti paket, dan perubahan status lewat `App\Services\TenantSubscriptionManager` dan tercatat di `tenant_subscription_logs`, beserta nominal bayar dan catatan kalau diisi. Paket dibaca dari pengaturan platform (`App\Support\SaasPlans`); `config/saas.php` hanya nilai awal sebelum paket pertama kali disimpan dari panel. Kode paket tidak bisa diganti karena tersimpan di `tenants.plan`.
+
+**Pembayaran otomatis via SumoPod QRIS:** Toko bisa membayar sendiri melalui halaman **Pengaturan → Paket & Langganan**. Invoice QRIS dibuat di SumoPod (`SumoPodPaymentService`), pembayaran masuk via webhook `POST /api/webhooks/sumopod`, dan langganan diperpanjang otomatis. Peringatan kedaluwarsa dikirim via email otomatis (H-7, H-3, H-1, H-0) melalui `saas:check-expirations` yang dijadwalkan pukul 08:00.
+
+**Impersonation:** Admin platform bisa masuk sebagai pemilik toko untuk debugging atau support langsung dari Detail Toko → **Masuk Sebagai Toko**. Sesi impersonation dicatat di audit log dan ditandai dengan banner "Mode Dukungan" di dashboard toko. Keluar via banner atau `POST /platform/keluar-impersonate`.
 
 ### Membuat admin platform
 
@@ -130,13 +137,13 @@ Aturan yang wajib diikuti:
 
 `php artisan migrate:fresh --seed` membuat toko **Toko Demo** (paket Pro, jenis Warung) berisi katalog contoh, riwayat penjualan 6 hari, logo toko contoh (dari `database/seeders/images/branding/`, bisa diganti di Pengaturan Perusahaan), gambar slideshow layar pelanggan, dan akun berikut (password `password`):
 
-| Peran | Login | Akses |
+| Peran | Login / Email | Akses |
 |---|---|---|
-| Admin platform | `platform` | Panel Platform: dashboard layanan, toko pelanggan, admin platform, pengaturan layanan, backup |
-| Superadmin (pemilik toko) | `superadmin` | Semua menu toko, termasuk sakelar fitur & ekspor data |
-| Admin (pemilik) | `admin` | Semua menu toko, laporan, pengaturan kasir |
-| Kasir | `kasir` | Layar kasir, shift sendiri, transaksi sendiri, pelunasan kasbon |
-| Staff (gudang) | `staff` | Lihat produk, kelola stok |
+| Admin platform | `platform` (`platform@demo.com`) | Panel Platform: dashboard layanan, toko pelanggan, admin platform, pengaturan layanan, backup |
+| Superadmin (pemilik toko) | `owner` (`owner@demo.com`) | Semua menu toko, termasuk sakelar fitur & ekspor data |
+| Admin (pemilik) | `admin` (`admin@demo.com`) | Semua menu toko, laporan, pengaturan kasir |
+| Kasir | `kasir` (`kasir@demo.com`) | Layar kasir, shift sendiri, transaksi sendiri, pelunasan kasbon |
+| Staff (gudang) | `staff` (`staff@demo.com`) | Lihat produk, kelola stok |
 
 Seeder juga membuat toko pelanggan lain supaya panel Platform terisi (`database/seeders/PlatformDemoSeeder.php`). Pemiliknya login dengan password `password`:
 
@@ -264,7 +271,7 @@ Semua endpoint ada di `/api/v1`, autentikasi Sanctum Bearer token, dan hak akses
 
 Toko baru mendaftar lewat `auth/register` (atau `/daftar` di web) dan langsung mendapat token pemiliknya. Akun pegawai dibuat di **Pengaturan > Peran & Perizinan > Penugasan Pengguna** (izin `users.manage`); dari sana juga admin bisa mengeluarkan akun dari semua perangkat mobile. Ganti/reset password di web otomatis mencabut sesi mobile.
 
-`auth/me` dan respons login menyertakan `tenant` (nama, paket, `access_ends_at`, `blocked_reason`, `onboarded`, `store_type`). Saat toko diblokir, endpoint lain menjawab `402` dengan `reason`; lihat [Alur toko](#alur-toko).
+`auth/me` dan respons login menyertakan `tenant` (nama, paket, `is_pro`, `is_trial`, `trial_ends_at`, `access_ends_at`, `blocked_reason`, `onboarded`, `store_type`). Saat toko diblokir, endpoint lain menjawab `402` dengan `reason`; lihat [Alur toko](#alur-toko).
 
 | Grup | Endpoint |
 | --- | --- |
@@ -272,21 +279,23 @@ Toko baru mendaftar lewat `auth/register` (atau `/daftar` di web) dan langsung m
 | Master Data | `master-data/customers`, `master-data/categories`, `master-data/products` (+ `products/{id}/image`) |
 | Stok | `inventory/stock`, `inventory/stock/summary`, `inventory/movements`, `inventory/adjustments` |
 | Kasir | `pos/config`, `pos/categories`, `pos/products`, `pos/products/lookup`, `pos/customers`, `pos/qris`, `pos/checkout`, `pos/shift`, `pos/held-orders` |
-| Penjualan | `sales` (+ `void`, `receipt`), `shifts` (+ `sales`, `close`, `cash-movements`), `receivables` (+ `payments`), `print/receipt/{sale}`, `print/shift/{shift}` |
-| Laporan | `reports/sales/summary`, `reports/sales/daily`, `reports/sales/products`, `reports/activity-log` |
+| Penjualan | `sales` (+ `void`, `receipt`), `shifts` (+ `sales`, `close`, `cash-movements`), `receivables` (+ `payments`) **[Pro]**, `print/receipt/{sale}`, `print/shift/{shift}` |
+| Laporan | `reports/sales/summary`, `reports/sales/daily`, `reports/sales/products`, `reports/activity-log` — **semua endpoint laporan butuh paket Pro** |
+| Webhook | `POST /api/webhooks/sumopod` — webhook pembayaran QRIS SumoPod (tanpa auth, verifikasi signature svix) |
 
 Penolakan dari layar kasir (stok kurang, harga berubah, shift belum dibuka) dikembalikan `422` dengan `reason` dan `context` supaya aplikasi bisa menanganinya tanpa membaca teks pesan. Pengaturan (profil perusahaan, kasir, peran, fitur, ekspor data) sengaja hanya tersedia di web; backup hanya untuk admin platform.
 
 ### Aplikasi mobile
 
-Client Flutter-nya ada di repository terpisah [web-pos-mobile](../web-pos-mobile) (kasir, shift, riwayat, master data, stok, laporan, printer Bluetooth, mode offline, pendaftaran toko).
+Client Flutter-nya ada di repository terpisah [kasir-toko-mobile](../kasir-toko-mobile) (Package ID / Application ID: `com.jagodev.kasirtoko` untuk Android & iOS). Fitur mencakup kasir POS, shift, riwayat, master data, kartu stok, laporan penjualan, printer thermal Bluetooth, mode offline, social login (Google/Apple), dan pendaftaran toko.
 
-Belum ada di API (perlu dikerjakan di backend kalau dibutuhkan):
+Status integrasi API:
 
+- [x] Pembayaran langganan otomatis via QRIS SumoPod (webhook `POST /api/webhooks/sumopod` memperpanjang masa aktif otomatis seketika transaksi sukses)
+- [x] Deteksi status langganan & blokir toko dengan pengembalian `402` dan informasi perpanjangan
 - [ ] Push notification (FCM): endpoint registrasi device token dan pengiriman notifikasi ke perangkat
 - [ ] Layar pelanggan dari aplikasi: endpoint setara `pos.display.push` untuk mengirim isi keranjang ke layar yang dipasangkan
-- [ ] Ekspor riwayat transaksi/laporan ke file (ekspor seluruh data toko sudah ada di web)
-- [ ] Pembayaran langganan otomatis (payment gateway); sekarang masa aktif diperpanjang manual dari panel Platform
+- [ ] Ekspor riwayat transaksi/laporan ke file dari mobile (ekspor seluruh data toko sudah tersedia di web)
 
 ## Menjalankan Test & Pemeriksaan Kode
 

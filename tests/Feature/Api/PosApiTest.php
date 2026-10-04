@@ -3,6 +3,7 @@
 use App\Models\HeldOrder;
 use App\Models\Product;
 use App\Models\Sale;
+use App\Support\PosSettings;
 use Illuminate\Support\Str;
 use Laravel\Sanctum\Sanctum;
 
@@ -99,11 +100,11 @@ it('updates pos settings via api', function () {
         ->assertOk()
         ->assertJsonPath('data.allow_negative_stock', true);
 
-    expect(\App\Support\PosSettings::allowNegativeStock())->toBeTrue();
+    expect(PosSettings::allowNegativeStock())->toBeTrue();
 
     $this->patchJson('/api/v1/pos/settings', ['allow_negative_stock' => false])
         ->assertOk()
         ->assertJsonPath('data.allow_negative_stock', false);
 
-    expect(\App\Support\PosSettings::allowNegativeStock())->toBeFalse();
+    expect(PosSettings::allowNegativeStock())->toBeFalse();
 });

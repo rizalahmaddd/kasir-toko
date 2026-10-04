@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Events\SubscriptionBonusGranted;
 use App\Models\Tenant;
 use App\Models\TenantSubscriptionLog;
 use Illuminate\Support\Carbon;
@@ -34,6 +35,12 @@ class TenantSubscriptionManager
 
             if ($before !== $after || $amount !== null) {
                 $this->log($tenant, TenantSubscriptionLog::ACTION_UPDATE, $before, $amount, $note);
+
+                $planOrExpiryChanged = ($before['ends_at'] !== $after['ends_at'] || $before['plan'] !== $after['plan']);
+
+                if ($endsAt && $planOrExpiryChanged && ! str_contains((string) $note, 'SumoPod')) {
+                    SubscriptionBonusGranted::dispatch($tenant, $endsAt, $note);
+                }
             }
         });
     }
@@ -47,10 +54,13 @@ class TenantSubscriptionManager
             $before = $this->snapshot($tenant);
             $column = $tenant->isOnTrial() ? 'trial_ends_at' : 'subscription_ends_at';
             $from = $tenant->accessEndsAt()?->isFuture() ? $tenant->accessEndsAt() : now();
+            $newEndsAt = $from->copy()->addDays($days)->endOfDay();
 
-            $tenant->update([$column => $from->copy()->addDays($days)->endOfDay()]);
+            $tenant->update([$column => $newEndsAt]);
 
             $this->log($tenant, TenantSubscriptionLog::ACTION_EXTEND, $before, $amount, $note);
+
+            SubscriptionBonusGranted::dispatch($tenant, $newEndsAt, $note, $days);
         });
     }
 

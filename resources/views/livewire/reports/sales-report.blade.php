@@ -1,5 +1,17 @@
-@php use App\Support\NumberFormatter as Num; @endphp
+@php
+    use App\Support\NumberFormatter as Num;
+    $currentTenant = app(\App\Support\CurrentTenant::class)->get();
+@endphp
 
+<div>
+@if ($currentTenant && ! $currentTenant->isPro())
+    <x-pro-paywall
+        title="Laporan Analisis Penjualan & Laba Rugi Khusus Pro"
+        feature="Laporan Penjualan & Laba Rugi"
+        description="Analisis performa omzet, estimasi laba kotor, produk terlaris, rekap metode pembayaran, dan ekspor data komprehensif dengan paket Pro."
+        icon="trending-up"
+    />
+@else
 <div class="space-y-5 sm:space-y-6">
     {{-- Baris Filter & Preset Waktu --}}
     <div class="flex flex-col xl:flex-row xl:items-center justify-between gap-3 bg-slate-900/60 p-3 sm:p-4 rounded-xl border border-slate-800">
@@ -203,275 +215,306 @@
 
     {{-- TAB 1: IKHTISAR & TREN (OVERVIEW) --}}
     @if ($activeTab === 'overview')
-        {{-- Baris 1: Grafik Tren + Analisis Jam Ramai (Peak Hours) --}}
-        <div class="grid lg:grid-cols-3 gap-4 sm:gap-6 items-start">
-            {{-- Grafik Tren Penjualan & Laba --}}
-            <x-dashboard.panel class="lg:col-span-2" icon="trending-up">
-                <x-slot:title>
-                    <div class="flex flex-wrap items-center justify-between gap-2 w-full">
-                        <span class="text-sm font-bold text-slate-100">
-                            {{ $chartDaily ? 'Tren Penjualan Harian' : 'Tren Penjualan Bulanan' }}
-                        </span>
-                        <div class="flex items-center gap-1">
+        <div class="grid lg:grid-cols-12 gap-4 sm:gap-6 items-start">
+            {{-- ==================== KOLOM KIRI (7/12 di Desktop, 8/12 di XL) ==================== --}}
+            <div class="lg:col-span-7 xl:col-span-8 space-y-4 sm:space-y-6">
+                {{-- 1. Grafik Tren Penjualan & Laba --}}
+                <x-dashboard.panel icon="trending-up">
+                    <x-slot:title>
+                        <div class="flex flex-wrap items-center justify-between gap-2 w-full">
+                            <span class="text-sm font-bold text-slate-100">
+                                {{ $chartDaily ? 'Tren Penjualan Harian' : 'Tren Penjualan Bulanan' }}
+                            </span>
+                            <div class="flex items-center gap-1">
+                                <x-segmented>
+                                    <x-tab-button size="sm" :active="$chartMetric === 'revenue'" wire:click="setChartMetric('revenue')">Omzet</x-tab-button>
+                                    <x-tab-button size="sm" :active="$chartMetric === 'profit'" wire:click="setChartMetric('profit')">Laba Kotor</x-tab-button>
+                                    <x-tab-button size="sm" :active="$chartMetric === 'count'" wire:click="setChartMetric('count')">Transaksi</x-tab-button>
+                                </x-segmented>
+                            </div>
+                        </div>
+                    </x-slot:title>
+
+                    @if ($totals['count'] === 0)
+                        <x-empty-state icon="bar-chart-3" title="Belum ada penjualan di periode ini" description="Pilih rentang tanggal lain untuk memuat grafik." />
+                    @else
+                        <div class="overflow-x-auto custom-scrollbar">
+                            <div @class(['min-w-[34rem]' => count($chart) > 12])>
+                                <x-bar-chart
+                                    :data="$chart"
+                                    :type="$chartMetric === 'count' ? 'number' : 'currency'"
+                                    :color="$chartMetric === 'profit' ? 'sky' : 'emerald'"
+                                />
+                            </div>
+                        </div>
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between text-[11px] text-slate-400 pt-3 border-t border-slate-800/80 mt-2 gap-1">
+                            <span>Menampilkan grafik berdasarkan <strong>{{ $chartMetric === 'profit' ? 'Laba Kotor' : ($chartMetric === 'count' ? 'Jumlah Transaksi' : 'Total Omzet') }}</strong>.</span>
+                            <span>Rentang: {{ \Carbon\Carbon::parse($from)->translatedFormat('d M Y') }} s/d {{ \Carbon\Carbon::parse($to)->translatedFormat('d M Y') }}</span>
+                        </div>
+                    @endif
+                </x-dashboard.panel>
+
+                {{-- 2. Top Produk Unggulan (Leaderboard Rank Card yang padat & estetik saat data sedikit maupun banyak) --}}
+                <x-dashboard.panel icon="award">
+                    <x-slot:title>
+                        <div class="flex flex-wrap items-center justify-between gap-2 w-full">
+                            <div>
+                                <span class="text-sm font-bold text-slate-100">Top Produk Unggulan</span>
+                            </div>
                             <x-segmented>
-                                <x-tab-button size="sm" :active="$chartMetric === 'revenue'" wire:click="setChartMetric('revenue')">Omzet</x-tab-button>
-                                <x-tab-button size="sm" :active="$chartMetric === 'profit'" wire:click="setChartMetric('profit')">Laba Kotor</x-tab-button>
-                                <x-tab-button size="sm" :active="$chartMetric === 'count'" wire:click="setChartMetric('count')">Transaksi</x-tab-button>
+                                <x-tab-button size="sm" :active="$topProductMetric === 'revenue'" wire:click="setTopProductMetric('revenue')">Omzet</x-tab-button>
+                                <x-tab-button size="sm" :active="$topProductMetric === 'qty'" wire:click="setTopProductMetric('qty')">Volume</x-tab-button>
+                                <x-tab-button size="sm" :active="$topProductMetric === 'profit'" wire:click="setTopProductMetric('profit')">Laba</x-tab-button>
                             </x-segmented>
                         </div>
-                    </div>
-                </x-slot:title>
+                    </x-slot:title>
 
-                @if ($totals['count'] === 0)
-                    <x-empty-state icon="bar-chart-3" title="Belum ada penjualan di periode ini" description="Pilih rentang tanggal lain untuk memuat grafik." />
-                @else
-                    <div class="overflow-x-auto custom-scrollbar">
-                        <div @class(['min-w-[34rem]' => count($chart) > 12])>
-                            <x-bar-chart
-                                :data="$chart"
-                                :type="$chartMetric === 'count' ? 'number' : 'currency'"
-                                :color="$chartMetric === 'profit' ? 'sky' : 'emerald'"
-                            />
-                        </div>
-                    </div>
-                    <div class="flex items-center justify-between text-[11px] text-slate-400 pt-3 border-t border-slate-800/80 mt-2">
-                        <span>Menampilkan grafik berdasarkan <strong>{{ $chartMetric === 'profit' ? 'Laba Kotor' : ($chartMetric === 'count' ? 'Jumlah Transaksi' : 'Total Omzet') }}</strong>.</span>
-                        <span>Rentang: {{ \Carbon\Carbon::parse($from)->translatedFormat('d M Y') }} s/d {{ \Carbon\Carbon::parse($to)->translatedFormat('d M Y') }}</span>
-                    </div>
-                @endif
-            </x-dashboard.panel>
+                    @if ($topProducts->isEmpty())
+                        <x-empty-state icon="package" title="Belum ada produk terjual" description="Produk yang terjual di periode ini akan diperingkatkan di sini." />
+                    @else
+                        @php
+                            $maxTopVal = max(1, match($topProductMetric) {
+                                'profit' => $topProducts->max('profit'),
+                                'qty' => $topProducts->max('qty'),
+                                default => $topProducts->max('revenue'),
+                            });
+                        @endphp
+                        <div class="divide-y divide-slate-800/60">
+                            @foreach ($topProducts as $index => $row)
+                                @php
+                                    $currVal = match($topProductMetric) {
+                                        'profit' => $row->profit,
+                                        'qty' => $row->qty,
+                                        default => $row->revenue,
+                                    };
+                                    $percent = $maxTopVal > 0 ? min(100, max(6, round(($currVal / $maxTopVal) * 100))) : 0;
+                                    $rank = $index + 1;
+                                @endphp
+                                <div class="py-3.5 first:pt-1 last:pb-1 group transition">
+                                    <div class="flex items-center justify-between gap-3">
+                                        <div class="flex items-center gap-3 min-w-0">
+                                            {{-- Rank Badge --}}
+                                            <span @class([
+                                                'w-6 h-6 rounded-lg text-xs font-black flex items-center justify-center shrink-0 tabular-nums shadow-xs',
+                                                'bg-amber-400/20 text-amber-300 border border-amber-400/30' => $rank === 1,
+                                                'bg-slate-300/20 text-slate-200 border border-slate-300/30' => $rank === 2,
+                                                'bg-amber-700/25 text-amber-500 border border-amber-600/30' => $rank === 3,
+                                                'bg-slate-800/80 text-slate-400 border border-slate-700/60' => $rank > 3,
+                                            ])>
+                                                {{ $rank }}
+                                            </span>
 
-            {{-- Pola Jam Ramai & Jam Sibuk Toko (Peak Hours) --}}
-            <x-dashboard.panel title="Pola Jam Ramai (Peak Hours)" icon="clock">
-                @if ($totals['count'] === 0)
-                    <p class="text-xs text-slate-400 py-8 text-center">Belum ada data transaksi.</p>
-                @else
-                    <div class="space-y-4">
-                        @if ($peakHour && $peakHour['count'] > 0)
-                            <div class="p-3 bg-emerald-500/10 border border-emerald-500/25 rounded-xl flex items-center justify-between gap-3">
-                                <div class="flex items-center gap-2.5">
-                                    <div class="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
-                                        <i data-lucide="flame" class="w-4 h-4"></i>
-                                    </div>
-                                    <div>
-                                        <p class="text-[11px] text-emerald-700 dark:text-emerald-300 font-semibold uppercase tracking-wider">Jam Tersibuk</p>
-                                        <p class="text-sm font-bold text-slate-100">{{ $peakHour['label'] }} – {{ sprintf('%02d:00', (int)$peakHour['hour'] + 1) }}</p>
-                                    </div>
-                                </div>
-                                <div class="text-right">
-                                    <p class="text-xs font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">{{ $peakHour['count'] }} transaksi</p>
-                                    <p class="text-[10px] text-slate-400 tabular-nums">{{ Num::currency($peakHour['revenue']) }}</p>
-                                </div>
-                            </div>
-                        @endif
-
-                        {{-- Grafik Mini Sebaran Transaksi per Jam --}}
-                        <div class="space-y-1.5">
-                            <p class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Sebaran Transaksi (07:00 – 22:00)</p>
-                            @php
-                                $maxHourlyCount = max(1, $hourlySales->max('count'));
-                            @endphp
-                            <div class="grid grid-cols-8 gap-1 pt-1">
-                                @foreach ($hourlySales as $h)
-                                    @php
-                                        $hHeight = $h['count'] > 0 ? max(12, round(($h['count'] / $maxHourlyCount) * 100)) : 4;
-                                    @endphp
-                                    <div class="flex flex-col items-center gap-1 group relative cursor-default" title="{{ $h['label'] }}: {{ $h['count'] }} transaksi ({{ Num::currency($h['revenue']) }})">
-                                        <div class="w-full bg-slate-800/80 rounded h-16 flex items-end p-0.5 overflow-hidden">
-                                            <div
-                                                @class([
-                                                    'w-full rounded transition-all duration-200',
-                                                    'bg-emerald-500 group-hover:bg-emerald-400' => $h['is_peak'],
-                                                    'bg-slate-600 group-hover:bg-slate-500' => ! $h['is_peak'] && $h['count'] > 0,
-                                                    'bg-slate-800' => $h['count'] === 0,
-                                                ])
-                                                style="height: {{ $hHeight }}%;"
-                                            ></div>
+                                            <div class="min-w-0">
+                                                <p class="text-xs sm:text-sm font-semibold text-slate-100 truncate group-hover:text-emerald-400 transition">
+                                                    {{ $row->product_name }}
+                                                </p>
+                                                <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-slate-400 mt-0.5">
+                                                    <span class="inline-flex items-center px-1.5 py-0.2 rounded text-[10px] font-medium bg-slate-800 border border-slate-700/60 text-slate-300">
+                                                        {{ $row->category_name }}
+                                                    </span>
+                                                    <span>{{ Num::quantity($row->qty) }} {{ $row->unit }}</span>
+                                                    <span>·</span>
+                                                    <span class="text-emerald-400 font-medium">Laba {{ Num::currency($row->profit) }} ({{ Num::quantity($row->margin) }}%)</span>
+                                                </div>
+                                            </div>
                                         </div>
-                                        <span class="text-[9px] text-slate-400 tabular-nums font-mono">{{ $h['hour'] }}</span>
+
+                                        {{-- Nilai Finansial --}}
+                                        <div class="text-right shrink-0">
+                                            <p class="text-xs sm:text-sm font-bold text-slate-100 tabular-nums">
+                                                {{ Num::currency($row->revenue) }}
+                                            </p>
+                                            <p class="text-[10px] text-slate-400 tabular-nums mt-0.5">
+                                                HPP {{ Num::currency($row->cogs) }}
+                                            </p>
+                                        </div>
                                     </div>
-                                @endforeach
-                            </div>
+
+                                    {{-- Visual Bar Kontribusi --}}
+                                    <div class="mt-2.5 h-1.5 rounded-full bg-slate-800/90 overflow-hidden">
+                                        <div
+                                            @class([
+                                                'h-full rounded-full transition-all duration-300',
+                                                'bg-gradient-to-r from-amber-500 via-emerald-500 to-emerald-400' => $rank === 1,
+                                                'bg-gradient-to-r from-emerald-600 to-emerald-400' => $rank > 1,
+                                            ])
+                                            style="width: {{ $percent }}%;"
+                                        ></div>
+                                    </div>
+                                </div>
+                            @endforeach
                         </div>
 
-                        <p class="text-[11px] text-slate-400 leading-relaxed pt-1 border-t border-slate-800/60">
-                            Pola jam ramai membantu owner mengatur jadwal pergantian shift kasir dan pengisian stok etalase sebelum waktu puncak.
-                        </p>
-                    </div>
-                @endif
-            </x-dashboard.panel>
-        </div>
-
-        {{-- Baris 2: Metode Pembayaran, Kategori Produk, Kinerja Kasir & Member --}}
-        <div class="grid md:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 items-start">
-            {{-- Distribusi Pembayaran --}}
-            <x-dashboard.panel title="Metode Pembayaran Diterima" icon="wallet">
-                @if ($payments->isEmpty())
-                    <p class="text-xs text-slate-400 py-6 text-center">Belum ada pembayaran.</p>
-                @else
-                    @php $paymentTotal = max(1, $payments->sum('total')); @endphp
-                    <ul class="space-y-3.5">
-                        @foreach ($payments as $row)
-                            @php $sharePercent = round(($row['total'] / $paymentTotal) * 100, 1); @endphp
-                            <li class="space-y-1">
-                                <div class="flex items-center justify-between text-xs gap-2">
-                                    <span class="flex items-center gap-2 text-slate-200 font-medium">
-                                        <i data-lucide="{{ $row['method']->icon() }}" class="w-3.5 h-3.5 text-emerald-400"></i>
-                                        {{ $row['method']->label() }}
-                                    </span>
-                                    <span class="tabular-nums font-bold text-slate-100">{{ Num::currency($row['total']) }}</span>
-                                </div>
-                                <div class="h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                                    <div class="h-full rounded-full bg-emerald-500" style="width: {{ $sharePercent }}%"></div>
-                                </div>
-                                <div class="flex items-center justify-between text-[10px] text-slate-400">
-                                    <span>{{ $row['count'] }} kali transaksi</span>
-                                    <span class="font-semibold text-slate-300">{{ $sharePercent }}%</span>
-                                </div>
-                            </li>
-                        @endforeach
-                    </ul>
-                    <p class="text-[10px] text-slate-400 pt-2 border-t border-slate-800/80 mt-2">
-                        Mencakup seluruh pembayaran tunai, QRIS, transfer, kartu, serta pelunasan kasbon di periode ini.
-                    </p>
-                @endif
-            </x-dashboard.panel>
-
-            {{-- Performa per Kategori --}}
-            <x-dashboard.panel title="Kontribusi Kategori Produk" icon="tags">
-                @if ($byCategory->isEmpty())
-                    <p class="text-xs text-slate-400 py-6 text-center">Belum ada data kategori.</p>
-                @else
-                    <div class="space-y-3.5">
-                        @foreach ($byCategory as $row)
-                            @php $catShare = round(($row->revenue / $categoryTotal) * 100, 1); @endphp
-                            <div class="space-y-1">
-                                <div class="flex items-center justify-between text-xs gap-2">
-                                    <span class="text-slate-200 font-medium truncate">{{ $row->name }}</span>
-                                    <span class="tabular-nums text-slate-100 font-bold">{{ Num::currency($row->revenue) }}</span>
-                                </div>
-                                <div class="h-1.5 rounded-full bg-slate-800 overflow-hidden">
-                                    <div class="h-full rounded-full bg-sky-500" style="width: {{ $catShare }}%"></div>
-                                </div>
-                                <div class="flex items-center justify-between text-[10px] text-slate-400">
-                                    <span>{{ Num::quantity($row->qty) }} barang terjual</span>
-                                    <span class="text-slate-300 font-semibold">{{ $catShare }}% omzet</span>
-                                </div>
-                            </div>
-                        @endforeach
-                    </div>
-                @endif
-            </x-dashboard.panel>
-
-            {{-- Kinerja Kasir & Loyalitas Pelanggan --}}
-            <x-dashboard.panel title="Kasir & Loyalitas Pelanggan" icon="users">
-                <div class="space-y-4">
-                    {{-- Kinerja Kasir --}}
-                    <div>
-                        <p class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-2">Penjualan per Kasir</p>
-                        @forelse ($byCashier as $row)
-                            <div class="flex items-center justify-between text-xs py-1.5 border-b border-slate-800/60 last:border-0">
-                                <div class="min-w-0 pr-2">
-                                    <p class="font-medium text-slate-200 truncate">{{ $row->name }}</p>
-                                    <p class="text-[10px] text-slate-400">{{ $row->count }} nota · avg {{ Num::currency($row->average) }}</p>
-                                </div>
-                                <span class="tabular-nums text-slate-100 font-bold shrink-0">{{ Num::currency($row->revenue) }}</span>
-                            </div>
-                        @empty
-                            <p class="text-xs text-slate-400 py-2">Belum ada data kasir.</p>
-                        @endforelse
-                    </div>
-
-                    {{-- Member vs Pelanggan Umum --}}
-                    <div class="pt-2 border-t border-slate-800/80 space-y-1.5">
-                        <p class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Kontribusi Pelanggan</p>
-                        <div class="flex items-center justify-between text-xs">
-                            <span class="text-slate-300">Member Terdaftar ({{ $customerSegments['member_count'] }} trx)</span>
-                            <span class="tabular-nums font-bold text-emerald-400">{{ Num::currency($customerSegments['member_revenue']) }} ({{ $customerSegments['member_percent'] }}%)</span>
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between text-[11px] text-slate-400 pt-3 border-t border-slate-800/80 mt-3 gap-2">
+                            <span>Diurutkan berdasarkan <strong>{{ $topProductMetric === 'profit' ? 'Laba Kotor Terbesar' : ($topProductMetric === 'qty' ? 'Kuantitas Terjual Terbanyak' : 'Omzet Terbesar') }}</strong>.</span>
+                            <button type="button" wire:click="setTab('products')" class="text-emerald-400 hover:text-emerald-300 font-semibold hover:underline inline-flex items-center gap-1 self-start sm:self-auto cursor-pointer">
+                                <span>Lihat analisis lengkap &amp; HPP seluruh produk</span>
+                                <i data-lucide="arrow-right" class="w-3.5 h-3.5"></i>
+                            </button>
                         </div>
-                        <div class="h-1.5 rounded-full bg-slate-800 overflow-hidden flex">
-                            <div class="h-full bg-emerald-500" style="width: {{ $customerSegments['member_percent'] }}%"></div>
-                            <div class="h-full bg-slate-600" style="width: {{ $customerSegments['general_percent'] }}%"></div>
-                        </div>
-                        <div class="flex items-center justify-between text-[10px] text-slate-400">
-                            <span>Pembeli Umum (Walk-in): {{ Num::currency($customerSegments['general_revenue']) }}</span>
-                            <span>{{ $customerSegments['general_percent'] }}%</span>
-                        </div>
-                    </div>
-                </div>
-            </x-dashboard.panel>
-        </div>
-
-        {{-- Baris 3: Top 10 Produk (Paling Laris, Paling Banyak Laba, atau Omzet Terbesar) --}}
-        <div class="space-y-3">
-            <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
-                <div>
-                    <h3 class="text-sm font-bold text-slate-100 flex items-center gap-2">
-                        <i data-lucide="award" class="w-4 h-4 text-emerald-400"></i>
-                        Top 10 Produk Unggulan
-                    </h3>
-                    <p class="text-xs text-slate-400 mt-0.5">Produk penggerak bisnis teratas dalam periode ini</p>
-                </div>
-
-                <x-segmented>
-                    <x-tab-button size="sm" :active="$topProductMetric === 'revenue'" wire:click="setTopProductMetric('revenue')">Omzet Terbesar</x-tab-button>
-                    <x-tab-button size="sm" :active="$topProductMetric === 'qty'" wire:click="setTopProductMetric('qty')">Paling Laris (Volume)</x-tab-button>
-                    <x-tab-button size="sm" :active="$topProductMetric === 'profit'" wire:click="setTopProductMetric('profit')">Paling Untung (Laba)</x-tab-button>
-                </x-segmented>
+                    @endif
+                </x-dashboard.panel>
             </div>
 
-            @if ($topProducts->isEmpty())
-                <div class="bg-slate-900/80 rounded-xl border border-slate-800/80">
-                    <x-empty-state icon="package" title="Belum ada produk terjual" description="Produk yang terjual di periode ini akan diperingkatkan di sini." />
-                </div>
-            @else
-                <x-table>
-                    <x-slot:header>
-                        <tr>
-                            <x-table.th class="w-12">#</x-table.th>
-                            <x-table.th>Nama Produk</x-table.th>
-                            <x-table.th>Kategori</x-table.th>
-                            <x-table.th align="right">Kuantitas Terjual</x-table.th>
-                            <x-table.th align="right">Total Omzet</x-table.th>
-                            <x-table.th align="right">HPP Modal</x-table.th>
-                            <x-table.th align="right">Laba Kotor</x-table.th>
-                            <x-table.th align="right">Margin</x-table.th>
-                        </tr>
-                    </x-slot:header>
-                    <tbody class="divide-y divide-slate-800/60">
-                        @foreach ($topProducts as $row)
-                            <x-table.tr wire:key="top-prod-{{ $row->product_id }}">
-                                <x-table.td class="text-slate-400 tabular-nums font-mono text-xs">{{ $loop->iteration }}</x-table.td>
-                                <x-table.td class="font-medium text-slate-100">{{ $row->product_name }}</x-table.td>
-                                <x-table.td class="text-slate-400 text-xs">{{ $row->category_name }}</x-table.td>
-                                <x-table.td align="right" class="tabular-nums font-semibold text-slate-200">
-                                    {{ Num::quantity($row->qty) }} <span class="text-slate-400 font-normal text-xs">{{ $row->unit }}</span>
-                                </x-table.td>
-                                <x-table.td align="right" class="tabular-nums font-bold text-slate-100">
-                                    {{ Num::currency($row->revenue) }}
-                                </x-table.td>
-                                <x-table.td align="right" class="tabular-nums text-slate-400 text-xs">
-                                    {{ Num::currency($row->cogs) }}
-                                </x-table.td>
-                                <x-table.td align="right" @class([
-                                    'tabular-nums font-bold',
-                                    'text-emerald-400' => $row->profit >= 0,
-                                    'text-rose-400' => $row->profit < 0,
-                                ])>
-                                    {{ Num::currency($row->profit) }}
-                                </x-table.td>
-                                <x-table.td align="right" class="tabular-nums font-semibold text-xs text-slate-300">
-                                    {{ Num::quantity($row->margin) }}%
-                                </x-table.td>
-                            </x-table.tr>
-                        @endforeach
-                    </tbody>
-                </x-table>
-                <div class="flex items-center justify-between text-[11px] text-slate-400">
-                    <span>Diurutkan berdasarkan <strong>{{ $topProductMetric === 'profit' ? 'Laba Kotor Terbesar' : ($topProductMetric === 'qty' ? 'Kuantitas Terjual Terbanyak' : 'Omzet Terbesar') }}</strong>.</span>
-                    <button type="button" wire:click="setTab('products')" class="text-emerald-400 hover:text-emerald-300 font-medium">Lihat analisis seluruh produk →</button>
-                </div>
-            @endif
+            {{-- ==================== KOLOM KANAN (5/12 di Desktop, 4/12 di XL) ==================== --}}
+            <div class="lg:col-span-5 xl:col-span-4 space-y-4 sm:space-y-6">
+                {{-- 1. Pola Jam Ramai (Peak Hours) --}}
+                <x-dashboard.panel title="Pola Jam Ramai (Peak Hours)" icon="clock">
+                    @if ($totals['count'] === 0)
+                        <p class="text-xs text-slate-400 py-8 text-center">Belum ada data transaksi.</p>
+                    @else
+                        <div class="space-y-4">
+                            @if ($peakHour && $peakHour['count'] > 0)
+                                <div class="p-3 bg-emerald-500/10 border border-emerald-500/25 rounded-xl flex items-center justify-between gap-3">
+                                    <div class="flex items-center gap-2.5">
+                                        <div class="w-8 h-8 rounded-lg bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+                                            <i data-lucide="flame" class="w-4 h-4"></i>
+                                        </div>
+                                        <div>
+                                            <p class="text-[11px] text-emerald-700 dark:text-emerald-300 font-semibold uppercase tracking-wider">Jam Tersibuk</p>
+                                            <p class="text-sm font-bold text-slate-100">{{ $peakHour['label'] }} – {{ sprintf('%02d:00', (int)$peakHour['hour'] + 1) }}</p>
+                                        </div>
+                                    </div>
+                                    <div class="text-right">
+                                        <p class="text-xs font-bold text-emerald-600 dark:text-emerald-400 tabular-nums">{{ $peakHour['count'] }} transaksi</p>
+                                        <p class="text-[10px] text-slate-400 tabular-nums">{{ Num::currency($peakHour['revenue']) }}</p>
+                                    </div>
+                                </div>
+                            @endif
+
+                            {{-- Grafik Mini Sebaran Transaksi per Jam --}}
+                            <div class="space-y-1.5">
+                                <p class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Sebaran Transaksi (07:00 – 22:00)</p>
+                                @php
+                                    $maxHourlyCount = max(1, $hourlySales->max('count'));
+                                @endphp
+                                <div class="grid grid-cols-8 gap-1 pt-1">
+                                    @foreach ($hourlySales as $h)
+                                        @php
+                                            $hHeight = $h['count'] > 0 ? max(12, round(($h['count'] / $maxHourlyCount) * 100)) : 4;
+                                        @endphp
+                                        <div class="flex flex-col items-center gap-1 group relative cursor-default" title="{{ $h['label'] }}: {{ $h['count'] }} transaksi ({{ Num::currency($h['revenue']) }})">
+                                            <div class="w-full bg-slate-800/80 rounded h-14 flex items-end p-0.5 overflow-hidden">
+                                                <div
+                                                    @class([
+                                                        'w-full rounded transition-all duration-200',
+                                                        'bg-emerald-500 group-hover:bg-emerald-400' => $h['is_peak'],
+                                                        'bg-slate-600 group-hover:bg-slate-500' => ! $h['is_peak'] && $h['count'] > 0,
+                                                        'bg-slate-800' => $h['count'] === 0,
+                                                    ])
+                                                    style="height: {{ $hHeight }}%;"
+                                                ></div>
+                                            </div>
+                                            <span class="text-[9px] text-slate-400 tabular-nums font-mono">{{ $h['hour'] }}</span>
+                                        </div>
+                                    @endforeach
+                                </div>
+                            </div>
+
+                            <p class="text-[11px] text-slate-400 leading-relaxed pt-1 border-t border-slate-800/60">
+                                Pola jam ramai membantu owner mengatur jadwal pergantian shift kasir dan pengisian stok etalase sebelum waktu puncak.
+                            </p>
+                        </div>
+                    @endif
+                </x-dashboard.panel>
+
+                {{-- 2. Metode Pembayaran Diterima --}}
+                <x-dashboard.panel title="Metode Pembayaran Diterima" icon="wallet">
+                    @if ($payments->isEmpty())
+                        <p class="text-xs text-slate-400 py-6 text-center">Belum ada pembayaran.</p>
+                    @else
+                        @php $paymentTotal = max(1, $payments->sum('total')); @endphp
+                        <ul class="space-y-3">
+                            @foreach ($payments as $row)
+                                @php $sharePercent = round(($row['total'] / $paymentTotal) * 100, 1); @endphp
+                                <li class="space-y-1">
+                                    <div class="flex items-center justify-between text-xs gap-2">
+                                        <span class="flex items-center gap-2 text-slate-200 font-medium">
+                                            <i data-lucide="{{ $row['method']->icon() }}" class="w-3.5 h-3.5 text-emerald-400"></i>
+                                            {{ $row['method']->label() }}
+                                        </span>
+                                        <span class="tabular-nums font-bold text-slate-100">{{ Num::currency($row['total']) }}</span>
+                                    </div>
+                                    <div class="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                                        <div class="h-full rounded-full bg-emerald-500" style="width: {{ $sharePercent }}%"></div>
+                                    </div>
+                                    <div class="flex items-center justify-between text-[10px] text-slate-400">
+                                        <span>{{ $row['count'] }} kali transaksi</span>
+                                        <span class="font-semibold text-slate-300">{{ $sharePercent }}%</span>
+                                    </div>
+                                </li>
+                            @endforeach
+                        </ul>
+                        <p class="text-[10px] text-slate-400 pt-2 border-t border-slate-800/80 mt-2">
+                            Mencakup seluruh pembayaran tunai, QRIS, transfer, kartu, serta pelunasan kasbon di periode ini.
+                        </p>
+                    @endif
+                </x-dashboard.panel>
+
+                {{-- 3. Kontribusi Kategori Produk --}}
+                <x-dashboard.panel title="Kontribusi Kategori Produk" icon="tags">
+                    @if ($byCategory->isEmpty())
+                        <p class="text-xs text-slate-400 py-6 text-center">Belum ada data kategori.</p>
+                    @else
+                        <div class="space-y-3">
+                            @foreach ($byCategory as $row)
+                                @php $catShare = round(($row->revenue / $categoryTotal) * 100, 1); @endphp
+                                <div class="space-y-1">
+                                    <div class="flex items-center justify-between text-xs gap-2">
+                                        <span class="text-slate-200 font-medium truncate">{{ $row->name }}</span>
+                                        <span class="tabular-nums text-slate-100 font-bold">{{ Num::currency($row->revenue) }}</span>
+                                    </div>
+                                    <div class="h-1.5 rounded-full bg-slate-800 overflow-hidden">
+                                        <div class="h-full rounded-full bg-sky-500" style="width: {{ $catShare }}%"></div>
+                                    </div>
+                                    <div class="flex items-center justify-between text-[10px] text-slate-400">
+                                        <span>{{ Num::quantity($row->qty) }} barang terjual</span>
+                                        <span class="text-slate-300 font-semibold">{{ $catShare }}% omzet</span>
+                                    </div>
+                                </div>
+                            @endforeach
+                        </div>
+                    @endif
+                </x-dashboard.panel>
+
+                {{-- 4. Kasir & Loyalitas Pelanggan --}}
+                <x-dashboard.panel title="Kasir & Loyalitas Pelanggan" icon="users">
+                    <div class="space-y-4">
+                        {{-- Kinerja Kasir --}}
+                        <div>
+                            <p class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider mb-2">Penjualan per Kasir</p>
+                            @forelse ($byCashier as $row)
+                                <div class="flex items-center justify-between text-xs py-1.5 border-b border-slate-800/60 last:border-0">
+                                    <div class="min-w-0 pr-2">
+                                        <p class="font-medium text-slate-200 truncate">{{ $row->name }}</p>
+                                        <p class="text-[10px] text-slate-400">{{ $row->count }} nota · avg {{ Num::currency($row->average) }}</p>
+                                    </div>
+                                    <span class="tabular-nums text-slate-100 font-bold shrink-0">{{ Num::currency($row->revenue) }}</span>
+                                </div>
+                            @empty
+                                <p class="text-xs text-slate-400 py-2">Belum ada data kasir.</p>
+                            @endforelse
+                        </div>
+
+                        {{-- Member vs Pelanggan Umum --}}
+                        <div class="pt-2 border-t border-slate-800/80 space-y-1.5">
+                            <p class="text-[11px] font-semibold text-slate-400 uppercase tracking-wider">Kontribusi Pelanggan</p>
+                            <div class="flex items-center justify-between text-xs">
+                                <span class="text-slate-300">Member Terdaftar ({{ $customerSegments['member_count'] }} trx)</span>
+                                <span class="tabular-nums font-bold text-emerald-400">{{ Num::currency($customerSegments['member_revenue']) }} ({{ $customerSegments['member_percent'] }}%)</span>
+                            </div>
+                            <div class="h-1.5 rounded-full bg-slate-800 overflow-hidden flex">
+                                <div class="h-full bg-emerald-500" style="width: {{ $customerSegments['member_percent'] }}%"></div>
+                                <div class="h-full bg-slate-600" style="width: {{ $customerSegments['general_percent'] }}%"></div>
+                            </div>
+                            <div class="flex items-center justify-between text-[10px] text-slate-400">
+                                <span>Pembeli Umum (Walk-in): {{ Num::currency($customerSegments['general_revenue']) }}</span>
+                                <span>{{ $customerSegments['general_percent'] }}%</span>
+                            </div>
+                        </div>
+                    </div>
+                </x-dashboard.panel>
+            </div>
         </div>
     @endif
 
@@ -991,4 +1034,6 @@
             </div>
         @endif
     </x-modal>
+</div>
+@endif
 </div>

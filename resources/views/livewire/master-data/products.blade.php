@@ -23,6 +23,12 @@
                 <option value="low">Stok menipis</option>
             </x-select>
         </x-slot:filters>
+        <x-slot:actions>
+            <x-secondary-button size="sm" type="button" wire:click="openImportModal" class="flex-1 sm:flex-none shrink-0">
+                <i data-lucide="file-spreadsheet" class="w-4 h-4 mr-1.5 text-emerald-400"></i>
+                <span>Import Excel/CSV</span>
+            </x-secondary-button>
+        </x-slot:actions>
     </x-list-toolbar>
 
     @if ($products->isEmpty())
@@ -255,4 +261,67 @@
     </x-record-form-modal>
 
     <x-confirm-delete-modal title="Hapus produk ini?" description="Riwayat penjualan produk ini tetap tersimpan. Kalau hanya ingin berhenti menjual, cukup nonaktifkan." />
+
+    {{-- Modal Import Produk --}}
+    <x-modal name="import-products-modal" max-width="lg">
+        <div class="p-6">
+            <x-modal-header title="Import Produk dari Excel / CSV" icon="file-spreadsheet" />
+
+            <div class="mt-4 space-y-4 text-sm text-slate-300">
+                <p>
+                    Unggah daftar produk Anda sekaligus menggunakan file Excel (.xlsx, .xls) atau CSV.
+                    Jika kategori belum ada, sistem akan membuatnya secara otomatis.
+                </p>
+
+                <div class="rounded-xl border border-slate-800 bg-slate-950/60 p-4 flex items-center justify-between gap-4">
+                    <div>
+                        <div class="font-semibold text-white">Template Format Import</div>
+                        <p class="text-xs text-slate-400 mt-0.5">Gunakan format kolom yang telah disesuaikan.</p>
+                    </div>
+                    <x-secondary-button size="xs" wire:click="downloadTemplate">
+                        <i data-lucide="download" class="w-3.5 h-3.5 mr-1.5 text-emerald-400"></i>
+                        Unduh Template (.CSV)
+                    </x-secondary-button>
+                </div>
+
+                <div>
+                    <x-input-label for="importFile" value="Pilih File Excel / CSV" />
+                    <x-file-input wire:model="importFile" id="importFile" accept=".xlsx,.xls,.csv,.txt" class="mt-1" />
+                    <x-input-error :messages="$errors->get('importFile')" class="mt-1.5" />
+                </div>
+
+                @if ($importSummary)
+                    <div class="rounded-xl border {{ $importSummary['imported'] > 0 ? 'border-emerald-500/30 bg-emerald-500/10' : 'border-rose-500/30 bg-rose-500/10' }} p-4 space-y-2">
+                        <div class="flex items-center gap-2 text-sm font-bold {{ $importSummary['imported'] > 0 ? 'text-emerald-300' : 'text-rose-300' }}">
+                            <i data-lucide="{{ $importSummary['imported'] > 0 ? 'check-circle-2' : 'alert-circle' }}" class="w-4 h-4"></i>
+                            <span>{{ $importSummary['imported'] }} produk berhasil diimpor.</span>
+                            @if ($importSummary['skipped'] > 0)
+                                <span class="text-slate-400 font-normal">({{ $importSummary['skipped'] }} dilewati)</span>
+                            @endif
+                        </div>
+
+                        @if ($importSummary['errors'])
+                            <div class="text-xs text-rose-200 mt-2 max-h-32 overflow-y-auto space-y-1">
+                                @foreach ($importSummary['errors'] as $err)
+                                    <div>• {{ $err }}</div>
+                                @endforeach
+                            </div>
+                        @endif
+                    </div>
+                @endif
+            </div>
+
+            <div class="mt-6 flex justify-end gap-2.5">
+                <x-secondary-button x-on:click="$dispatch('close-modal', 'import-products-modal')">
+                    Tutup
+                </x-secondary-button>
+                <x-primary-button wire:click="processImport" wire:loading.attr="disabled" wire:target="processImport,importFile">
+                    <x-loading-label target="processImport" loading="Mengimpor...">
+                        <i data-lucide="upload" class="w-4 h-4 mr-1.5"></i>
+                        Mulai Import
+                    </x-loading-label>
+                </x-primary-button>
+            </div>
+        </div>
+    </x-modal>
 </div>

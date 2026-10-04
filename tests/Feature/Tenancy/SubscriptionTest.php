@@ -4,9 +4,12 @@ use App\Livewire\Settings\RolesAndPermissions;
 use App\Models\Product;
 use App\Models\Setting;
 use App\Models\Tenant;
+use App\Models\User;
+use App\Notifications\SubscriptionExpiringNotification;
 use App\Support\CurrentTenant;
 use App\Support\SaasPlans;
 use App\Support\SaasSettings;
+use Illuminate\Support\Facades\Notification;
 use Livewire\Livewire;
 
 it('locks the API of a suspended shop but still answers who the user is', function () {
@@ -27,7 +30,7 @@ it('tells a blocked shop on the API how to renew', function () {
         Setting::put(SaasSettings::SUPPORT_CONTACT, '0812-0000-1111');
         Setting::put(SaasSettings::PAYMENT_INSTRUCTIONS, 'Transfer BCA 123');
     });
-    SaasPlans::save([...SaasPlans::all(), 'basic' => ['label' => 'Basic', 'price' => 99000, 'max_users' => 3, 'max_products' => 1000]]);
+    SaasPlans::save(['basic' => ['label' => 'Basic', 'price' => 99000, 'max_users' => 3, 'max_products' => 1000]]);
     $user = apiActingAs('admin');
 
     $this->getJson('/api/v1/auth/me')->assertOk()->assertJsonPath('data.tenant.renewal', null);
@@ -95,4 +98,45 @@ it('stops adding users beyond the plan limit', function () {
         ->assertHasErrors('newUserName');
 
     expect(app(CurrentTenant::class)->get()->users()->count())->toBe(1);
+});
+
+it('allows access during grace period and blocks only after grace ends', function () {
+    config(['saas.grace_days' => 3]);
+    $this->tenant->update([
+        'plan' => 'basic',
+        'subscription_ends_at' => now()->subDay(),
+    ]);
+
+    expect($this->tenant->isInGracePeriod())->toBeTrue()
+        ->and($this->tenant->blockedReason())->toBeNull();
+
+    // Setelah grace period berakhir (4 hari lewat)
+    $this->tenant->update([
+        'subscription_ends_at' => now()->subDays(4),
+    ]);
+
+    expect($this->tenant->isInGracePeriod())->toBeFalse()
+        ->and($this->tenant->blockedReason())->toBe('subscription_expired');
+});
+
+it('sends expiring notifications via check-expirations command', function () {
+    Notification::fake();
+
+    $this->tenant->update([
+        'name' => 'Toko Harapan',
+        'plan' => 'basic',
+        'subscription_ends_at' => now()->addDays(3)->endOfDay(),
+    ]);
+
+    $owner = User::factory()->create(['tenant_id' => $this->tenant->id]);
+    $owner->assignRole(seededRole('superadmin'));
+
+    $this->artisan('saas:check-expirations')
+        ->assertSuccessful();
+
+    Notification::assertSentTo(
+        $owner,
+        SubscriptionExpiringNotification::class,
+        fn ($notification) => $notification->stage === 'd3'
+    );
 });

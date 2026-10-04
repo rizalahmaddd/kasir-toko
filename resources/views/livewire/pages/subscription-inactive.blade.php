@@ -67,5 +67,15 @@ new #[Layout('layouts.guest')] class extends Component
         </div>
     @endif
 
-    <x-secondary-button wire:click="logout" class="w-full justify-center">Keluar</x-secondary-button>
+    <div class="space-y-2">
+        @if (auth()->user()?->isSuperAdmin())
+            <a href="{{ route('settings.subscription') }}" wire:navigate class="block w-full">
+                <x-primary-button class="w-full justify-center">
+                    <i data-lucide="qr-code" class="w-4 h-4 mr-2"></i>
+                    Perpanjang / Bayar Sekarang (QRIS)
+                </x-primary-button>
+            </a>
+        @endif
+        <x-secondary-button wire:click="logout" class="w-full justify-center">Keluar</x-secondary-button>
+    </div>
 </div>

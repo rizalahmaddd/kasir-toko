@@ -27,7 +27,7 @@ class EnsureTenantAccess
      * Endpoint Livewire bernama "default.livewire.update"; aksinya diperiksa ulang lewat persistent
      * middleware dengan route halaman aslinya, jadi endpoint-nya sendiri dibiarkan lewat.
      */
-    private const ALWAYS_ALLOWED = ['subscription.inactive', 'profile', 'verification.*', 'password.confirm', 'branding.logo', '*livewire.*'];
+    private const ALWAYS_ALLOWED = ['subscription.inactive', 'settings.subscription*', 'platform.impersonate.leave', 'profile', 'verification.*', 'password.confirm', 'branding.logo', '*livewire.*'];
 
     private const API_ALLOWED = ['api.v1.auth.me', 'api.v1.auth.logout', 'api.v1.auth.logout-all', 'api.v1.auth.account.delete'];
 
