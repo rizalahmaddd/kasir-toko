@@ -30,7 +30,8 @@ Homestead.yaml
 Thumbs.db
 *.zip
 /docs/*
-!/docs/qris.png
+!/docs/*.md
+!/docs/*.png
 /.playwright-mcp
 /test-results/
 /playwright-report/
