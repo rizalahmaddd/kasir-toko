@@ -1,5 +1,12 @@
 # Kasir Toko (Web POS)
 
+[![PHP](https://img.shields.io/badge/PHP-8.3-777BB4?logo=php&logoColor=white)](https://php.net)
+[![Laravel](https://img.shields.io/badge/Laravel-11.x-FF2D20?logo=laravel&logoColor=white)](https://laravel.com)
+[![Livewire](https://img.shields.io/badge/Livewire-3.x-FB70A9?logo=livewire&logoColor=white)](https://livewire.laravel.com)
+[![Tailwind CSS](https://img.shields.io/badge/Tailwind_CSS-3.x-06B6D4?logo=tailwindcss&logoColor=white)](https://tailwindcss.com)
+[![Multi-Tenant](https://img.shields.io/badge/Multi--Tenant-SaaS-8A2BE2)](#multi-tenant-saas)
+[![Tests](https://img.shields.io/badge/Tests-472_passed-success?logo=pest&logoColor=white)](#menjalankan-test--pemeriksaan-kode)
+
 Aplikasi kasir berbasis web untuk toko, dirancang untuk tablet dan ponsel tapi tetap nyaman di laptop. Dibangun di atas [JagoDev Laravel Starter](https://github.com/rizalahmaddd/jagodev-laravel-starter), jadi auth, peran & izin, audit trail, sakelar fitur, backup, dan tema gelap/terang sudah tersedia.
 
 Aplikasi ini **multi-tenant (SaaS)**: banyak toko memakai satu instalasi dan satu database, masing-masing hanya melihat datanya sendiri. Toko baru bisa mendaftar sendiri, punya masa uji coba, dan dikelola dari panel Platform. Instalasi untuk satu toko saja tetap bisa: `app:install` membuat toko pertama tanpa batas waktu. Detailnya di bagian [Multi-tenant (SaaS)](#multi-tenant-saas).
@@ -341,3 +348,26 @@ Checklist `.env` production: `APP_ENV=production`, `APP_DEBUG=false`, `LOG_LEVEL
 - Notifikasi dan backup berjalan lewat queue (`QUEUE_CONNECTION=database`), jadi di production perlu worker (`php artisan queue:work`) dan scheduler (`php artisan schedule:run` tiap menit) untuk backup terjadwal. Backup mencakup database semua toko dan hanya bisa diatur admin platform.
 - Masa uji coba toko baru: `SAAS_TRIAL_DAYS` (default 14), bisa diubah dari Platform → Pengaturan Layanan. Paket beserta harga dan batasnya juga diatur dari sana; `config/saas.php` hanya nilai awal.
 - Export dokumentasi API ke file: `php artisan api:docs --output=storage/app/openapi.json`.
+
+---
+
+## ☕ Dukung & Donasi (Support / Donation)
+
+Jika proyek ini bermanfaat bagi usaha atau proyek Anda, Anda dapat memberikan dukungan dan apresiasi pengembangan melalui **QRIS**:
+
+<p align="center">
+  <img src="docs/qris.png" width="280" alt="QRIS Donasi - RZ Printing" />
+  <br>
+  <em>Scan QRIS menggunakan BCA, Mandiri, BRI, BNI, GoPay, OVO, DANA, ShopeePay, atau aplikasi mobile banking lainnya.</em>
+</p>
+
+---
+
+## 📬 Kontak & Pengembang
+
+Dikembangkan oleh **rizalahmaddd**:
+- **WhatsApp**: [+62 857-7777-5477](https://wa.me/6285777775477)
+- **GitHub**: [@rizalahmaddd](https://github.com/rizalahmaddd)
+- **Lokasi**: Kota Malang, Jawa Timur, Indonesia
+
+Untuk diskusi, konsultasi implementasi SaaS, atau kerja sama kustomisasi, silakan hubungi kontak di atas.

@@ -29,7 +29,8 @@ Homestead.json
 Homestead.yaml
 Thumbs.db
 *.zip
-/docs
+/docs/*
+!/docs/qris.png
 /.playwright-mcp
 /test-results/
 /playwright-report/
