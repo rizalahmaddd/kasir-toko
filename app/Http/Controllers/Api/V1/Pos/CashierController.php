@@ -69,6 +69,7 @@ class CashierController extends Controller
             'allow_controlled_drugs' => ['sometimes', 'boolean'],
             'service_charge_rate' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:100'],
             'service_charge_dine_in_only' => ['sometimes', 'boolean'],
+            'photo_retention_years' => ['sometimes', 'integer', 'min:0', 'max:30'],
         ]);
 
         $settings = [];
@@ -98,6 +99,10 @@ class CashierController extends Controller
         }
         if (array_key_exists('receipt_footer', $validated)) {
             $settings['pos.receipt_footer'] = trim((string) $validated['receipt_footer']);
+        }
+
+        if (array_key_exists('photo_retention_years', $validated)) {
+            $settings['pharmacy.photo_retention_years'] = (string) $validated['photo_retention_years'];
         }
 
         if (array_key_exists('service_charge_rate', $validated)) {

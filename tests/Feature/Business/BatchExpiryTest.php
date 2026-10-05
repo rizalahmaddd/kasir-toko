@@ -2,6 +2,7 @@
 
 use App\Enums\BatchSource;
 use App\Enums\StockMovementType;
+use App\Livewire\Inventory\StockIndex;
 use App\Models\Product;
 use App\Models\ProductBatch;
 use App\Models\ProductStock;
@@ -17,6 +18,7 @@ use App\Services\Pos\StockTransferService;
 use App\Support\Features;
 use Illuminate\Support\Facades\Notification;
 use Illuminate\Support\Str;
+use Livewire\Livewire;
 
 function batchSale(User $cashier, Product $product, float $quantity, array $extra = [])
 {
@@ -184,4 +186,42 @@ test('the expiring stock API lists batches about to expire', function () {
         ->assertOk()
         ->assertJsonPath('data.0.batch_number', 'SOON')
         ->assertJsonPath('data.1.batch_number', 'LATER');
+});
+
+test('a batch opname sets each counted batch and records one movement with per-batch differences', function () {
+    $product = Product::factory()->create(['name' => 'Amoxicillin', 'unit' => 'tablet', 'stock' => 0, 'track_batch' => true]);
+    $stock = app(StockService::class);
+    $stock->adjust($product, StockMovementType::StockIn, 30, $this->user, batch: ['number' => 'A1', 'expires_at' => now()->addYear()->toDateString()]);
+    $stock->adjust($product, StockMovementType::StockIn, 20, $this->user, batch: ['number' => 'B2', 'expires_at' => now()->addYears(2)->toDateString()]);
+    $batches = $product->batches()->get()->keyBy('batch_number');
+
+    $movement = $stock->opnameBatches($product, [$batches['A1']->id => 28, $batches['B2']->id => 25], auth()->user(), extra: ['number' => 'C3', 'expires_at' => null, 'quantity' => 5]);
+
+    expect((float) $movement->quantity)->toBe(8.0)
+        ->and((float) $product->fresh()->stock)->toBe(58.0)
+        ->and((float) $batches['A1']->fresh()->quantity)->toBe(28.0)
+        ->and((float) $batches['B2']->fresh()->quantity)->toBe(25.0)
+        ->and($movement->batchLines->pluck('quantity')->map(fn ($q) => (float) $q)->sort()->values()->all())->toBe([-2.0, 5.0, 5.0])
+        ->and((float) $product->batches()->sum('quantity'))->toBe(58.0);
+
+    expect(fn () => $stock->opnameBatches($product, [$batches['A1']->id => 28], auth()->user()))->toThrow(PosException::class, 'tidak ada yang perlu');
+
+    apiActingAs('admin');
+    $this->postJson('/api/v1/inventory/batch-opname', ['product_id' => $product->id, 'counts' => [$batches['A1']->id => 27]])->assertCreated()->assertJsonPath('data.quantity', '-1.000');
+});
+
+test('the stock page counts each batch during opname', function () {
+    $product = Product::factory()->create(['name' => 'Cefadroxil', 'unit' => 'kapsul', 'stock' => 0, 'track_batch' => true]);
+    receiveBatch($product, $this->user, 12, 'X1', today()->addYear()->toDateString());
+    $batch = $product->batches()->sole();
+
+    Livewire::test(StockIndex::class)
+        ->call('openAdjust', $product->id, 'opname')
+        ->assertSet("opnameCounts.{$batch->id}", '12')
+        ->set("opnameCounts.{$batch->id}", '10')
+        ->call('saveBatchOpname')
+        ->assertHasNoErrors();
+
+    expect((float) $batch->fresh()->quantity)->toBe(10.0)
+        ->and((float) $product->fresh()->stock)->toBe(10.0);
 });

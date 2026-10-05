@@ -15,6 +15,7 @@ use App\Services\Pos\PosException;
 use App\Services\Pos\StockService;
 use App\Support\CurrentOutlet;
 use App\Support\NumberFormatter;
+use App\Support\NumberFormatter as Num;
 use App\Support\TenantRule;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -67,6 +68,19 @@ class StockIndex extends Component
 
     public string $adjustSerials = '';
 
+    /**
+     * Hasil hitung fisik per batch saat opname produk ber-batch, diindeks id batch.
+     *
+     * @var array<int|string, string>
+     */
+    public array $opnameCounts = [];
+
+    public string $opnameExtraNumber = '';
+
+    public string $opnameExtraExpiresAt = '';
+
+    public string $opnameExtraQuantity = '';
+
     public function mount(): void
     {
         if ($this->productFilter) {
@@ -97,15 +111,59 @@ class StockIndex extends Component
         $this->adjustQuantity = $type === 'opname' ? self::plainQuantity($product->outletStock()) : '';
         $this->adjustCost = $type === 'stock_in' && $product->cost_price ? (string) $product->cost_price : '';
         $this->adjustNote = '';
-        $this->reset('adjustUnitId', 'adjustBatchNumber', 'adjustExpiresAt', 'adjustBatchId', 'adjustSerials');
+        $this->reset('adjustUnitId', 'adjustBatchNumber', 'adjustExpiresAt', 'adjustBatchId', 'adjustSerials', 'opnameExtraNumber', 'opnameExtraExpiresAt', 'opnameExtraQuantity');
         unset($this->adjustingProduct, $this->adjustingBatches);
+        $this->fillOpnameCounts();
         $this->dispatch('open-modal', 'stock-adjust');
+    }
+
+    private function fillOpnameCounts(): void
+    {
+        $this->opnameCounts = $this->adjustingBatches->mapWithKeys(fn (ProductBatch $batch) => [$batch->id => self::plainQuantity((float) $batch->quantity)])->all();
+    }
+
+    /**
+     * Opname produk ber-batch: setiap batch dihitung sendiri, ditambah batch fisik yang belum tercatat.
+     */
+    public function saveBatchOpname(StockService $stock): void
+    {
+        abort_unless($this->canAdjust(), 403);
+
+        $this->opnameCounts = array_map(fn ($value) => str_replace(',', '.', trim((string) $value)), $this->opnameCounts);
+        $this->opnameExtraQuantity = str_replace(',', '.', trim($this->opnameExtraQuantity));
+        $validated = $this->validate([
+            'opnameCounts' => ['array'],
+            'opnameCounts.*' => ['required', 'numeric', 'min:0', 'max:99999999'],
+            'opnameExtraNumber' => ['nullable', 'string', 'max:50'],
+            'opnameExtraExpiresAt' => ['nullable', 'date'],
+            'opnameExtraQuantity' => ['nullable', 'numeric', 'min:0', 'max:99999999'],
+            'adjustNote' => ['nullable', 'string', 'max:255'],
+        ], ['opnameCounts.*.required' => 'Isi hasil hitung batch ini, 0 bila habis.']);
+
+        $product = $this->adjustingProduct;
+        abort_unless($product !== null, 404);
+        $extra = (float) ($validated['opnameExtraQuantity'] ?: 0) > 0
+            ? ['number' => $validated['opnameExtraNumber'] ?: null, 'expires_at' => $validated['opnameExtraExpiresAt'] ?: null, 'quantity' => (float) $validated['opnameExtraQuantity']]
+            : null;
+
+        try {
+            $movement = $stock->opnameBatches($product, $validated['opnameCounts'], auth()->user(), $validated['adjustNote'] ?: null, null, $extra);
+        } catch (PosException $exception) {
+            $this->addError('opnameCounts', $exception->getMessage());
+
+            return;
+        }
+
+        $this->dispatch('close-modal', 'stock-adjust');
+        $this->adjustingId = null;
+        $this->dispatch('notify', message: "Opname {$product->name} tersimpan (selisih ".Num::quantity((float) $movement->quantity)." {$product->unit}).");
     }
 
     public function updatedAdjustType(string $type): void
     {
         $product = $this->adjustingProduct;
         $this->adjustQuantity = $type === 'opname' && $product ? self::plainQuantity($product->outletStock()) : '';
+        $this->fillOpnameCounts();
     }
 
     private static function plainQuantity(string|float $quantity): string

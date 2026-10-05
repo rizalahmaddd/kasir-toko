@@ -30,6 +30,7 @@ class PosSettings
         'pos.prescription_mode' => 'strict',
         'pos.allow_controlled_drugs' => '0',
         'pos.service_charge_rate' => '0',
+        'pharmacy.photo_retention_years' => '0',
         'pos.service_charge_dine_in_only' => '1',
     ];
 
@@ -164,6 +165,14 @@ class PosSettings
     public static function serviceChargeDineInOnly(): bool
     {
         return self::get('pos.service_charge_dine_in_only') === '1' && Features::enabled('business.order-type');
+    }
+
+    /**
+     * Masa simpan foto resep dalam tahun; 0 berarti foto tidak pernah dihapus otomatis.
+     */
+    public static function prescriptionPhotoRetentionYears(): int
+    {
+        return max(0, min(30, (int) self::tenantValue('pharmacy.photo_retention_years')));
     }
 
     /**

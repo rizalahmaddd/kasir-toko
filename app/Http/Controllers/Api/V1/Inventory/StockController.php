@@ -20,6 +20,7 @@ use App\Support\OpenApi\Attributes\ApiQuery;
 use App\Support\OpenApi\Attributes\ApiResponse;
 use App\Support\OpenApi\Attributes\ApiTag;
 use App\Support\PosSettings;
+use App\Support\TenantRule;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -124,6 +125,35 @@ class StockController extends Controller
      * stok keluar boleh memilih `batch_id`, tanpa itu diambil FEFO. Produk bernomor seri: stok masuk & keluar
      * wajib `serials` sebanyak jumlah unit (422 `serial_required`/`serial_taken`/`serial_unavailable`); opname ditolak.
      */
+    /**
+     * Opname per batch.
+     *
+     * `counts` hasil hitung fisik tiap batch (`{product_batch_id: jumlah}` dalam satuan dasar) dari daftar batch produk;
+     * `extra` batch fisik yang belum tercatat. Stok outlet menjadi jumlah semua hitungan dan selisih per batch
+     * tercatat di satu mutasi opname. 422 bila semua batch sama dengan stok sistem.
+     */
+    #[ApiResponse(StockMovementResource::class, status: 201)]
+    public function batchOpname(Request $request, StockService $stock): StockMovementResource
+    {
+        Gate::authorize('inventory.manage');
+
+        $data = $request->validate([
+            'product_id' => ['required', 'integer', TenantRule::exists('products', 'id')],
+            'counts' => ['required', 'array', 'min:1', 'max:200'],
+            'counts.*' => ['numeric', 'min:0', 'max:99999999'],
+            'extra' => ['nullable', 'array'],
+            'extra.number' => ['nullable', 'string', 'max:50'],
+            'extra.expires_at' => ['nullable', 'date'],
+            'extra.quantity' => ['required_with:extra', 'numeric', 'min:0', 'max:99999999'],
+            'note' => ['nullable', 'string', 'max:255'],
+        ]);
+
+        $extra = isset($data['extra']) ? ['number' => $data['extra']['number'] ?? null, 'expires_at' => $data['extra']['expires_at'] ?? null, 'quantity' => (float) $data['extra']['quantity']] : null;
+        $movement = $stock->opnameBatches(Product::findOrFail($data['product_id']), $data['counts'], $request->user(), $data['note'] ?? null, null, $extra);
+
+        return new StockMovementResource($movement->load(['product', 'user']));
+    }
+
     #[ApiResponse(StockMovementResource::class, status: 201)]
     public function adjust(StockAdjustmentRequest $request, StockService $stock): StockMovementResource
     {

@@ -7,6 +7,7 @@ use App\Enums\StockMovementType;
 use App\Events\ProductChanged;
 use App\Models\Outlet;
 use App\Models\Product;
+use App\Models\ProductBatch;
 use App\Models\ProductStock;
 use App\Models\ProductUnit;
 use App\Models\StockMovement;
@@ -34,7 +35,7 @@ class StockService
      * saat keluar), dan allow_expired (default true; checkout online mematikannya). Alokasi batch yang
      * terjadi tersedia di relasi batchLines pada mutasi yang dikembalikan.
      *
-     * @param  array{number?: ?string, expires_at?: ?string, restore?: array<int, float>, lots?: list<array{number: ?string, expires_at: ?string, quantity: float, unit_cost: ?int}>, batch_id?: ?int, allow_expired?: bool}  $batch
+     * @param  array{number?: ?string, expires_at?: ?string, restore?: array<int, float>, lots?: list<array{number: ?string, expires_at: ?string, quantity: float, unit_cost: ?int}>, batch_id?: ?int, allow_expired?: bool, counts?: array<int, float|int|string>, extra?: ?array{number: ?string, expires_at: ?string, quantity: float}}  $batch
      */
     public function move(Product $product, StockMovementType $type, float $quantity, ?User $user, ?Model $reference = null, ?string $note = null, ?int $unitCost = null, ?int $outletId = null, array $batch = []): StockMovement
     {
@@ -69,10 +70,11 @@ class StockService
             'note' => $note,
         ]);
 
+        $signed = isset($batch['counts']);
         $lines = collect($allocations)->map(fn (float $amount, int $batchId) => StockMovementBatch::query()->create([
             'stock_movement_id' => $movement->id,
             'product_batch_id' => $batchId,
-            'quantity' => $quantity < 0 ? -$amount : $amount,
+            'quantity' => $signed || $quantity >= 0 ? $amount : -$amount,
         ]))->values();
 
         return $movement->setRelation('batchLines', $lines);
@@ -85,6 +87,10 @@ class StockService
     private function allocateBatches(Product $product, StockMovementType $type, float $quantity, int $outletId, float $before, ?int $unitCost, array $intent): array
     {
         $this->batches->reconcile($product, $outletId, $before);
+
+        if (isset($intent['counts'])) {
+            return $this->batches->applyCounts($product, $outletId, $intent['counts'], $intent['extra'] ?? null);
+        }
 
         if ($quantity < 0) {
             return $this->batches->allocateOut($product, $outletId, -$quantity, $intent['allow_expired'] ?? true, $intent['batch_id'] ?? null)['allocations'];
@@ -259,6 +265,62 @@ class StockService
                     : $this->serials->remove($locked, $outletId, $batch['serials'] ?? [], -$delta);
             }
 
+            ProductChanged::dispatch($locked);
+
+            return $movement;
+        });
+    }
+
+    /**
+     * Opname per batch: $counts adalah hasil hitung fisik tiap batch (product_batch_id => jumlah satuan dasar),
+     * $extra batch fisik yang belum tercatat. Stok outlet menjadi jumlah semua hitungan; selisih per batch
+     * tercatat di kartu stok sebagai satu mutasi opname.
+     *
+     * @param  array<int, float|int|string>  $counts
+     * @param  array{number: ?string, expires_at: ?string, quantity: float}|null  $extra
+     *
+     * @throws PosException
+     */
+    public function opnameBatches(Product $product, array $counts, User $user, ?string $note = null, ?int $outletId = null, ?array $extra = null): StockMovement
+    {
+        $outletId ??= $this->currentOutletId();
+        app(CurrentOutlet::class)->ensureOperational($outletId);
+
+        return DB::transaction(function () use ($product, $counts, $user, $note, $outletId, $extra) {
+            $locked = Product::query()->whereKey($product->id)->lockForUpdate()->firstOrFail();
+
+            if (! $locked->tracksBatches()) {
+                throw new PosException("{$locked->name} tidak dilacak per batch.");
+            }
+
+            $outletStock = (float) $this->lockStock($locked, $outletId)->stock;
+            $this->batches->reconcile($locked, $outletId, $outletStock);
+            $batches = ProductBatch::query()->where('product_id', $locked->id)->where('outlet_id', $outletId)->whereIn('id', array_keys($counts))->get()->keyBy('id');
+            $delta = 0.0;
+            $changed = false;
+
+            foreach ($counts as $batchId => $counted) {
+                $batch = $batches->get((int) $batchId) ?? throw new PosException('Batch yang dihitung tidak ditemukan di outlet ini.');
+
+                if ((float) $counted < 0) {
+                    throw new PosException('Hasil hitung fisik tidak boleh negatif.');
+                }
+
+                $difference = round((float) $counted - (float) $batch->quantity, 3);
+                $delta = round($delta + $difference, 3);
+                $changed = $changed || $difference != 0.0;
+            }
+
+            if ($extra !== null && (float) $extra['quantity'] > 0) {
+                $delta = round($delta + (float) $extra['quantity'], 3);
+                $changed = true;
+            }
+
+            if (! $changed) {
+                throw new PosException('Semua batch sama dengan stok sistem, tidak ada yang perlu disesuaikan.');
+            }
+
+            $movement = $this->move($locked, StockMovementType::Opname, $delta, $user, null, $note, null, $outletId, ['counts' => $counts, 'extra' => $extra]);
             ProductChanged::dispatch($locked);
 
             return $movement;

@@ -41,3 +41,6 @@ Schedule::call(function () {
 // Batch & Kedaluwarsa: ringkasan stok hampir kedaluwarsa (Pro) dan audit saldo batch vs stok.
 Schedule::command('stock:notify-expiring')->dailyAt('07:00')->name('notify-expiring-stock');
 Schedule::command('stock:verify-batches')->dailyAt('03:30')->name('verify-batch-stock');
+
+// Resep: hapus foto yang melewati masa simpan pilihan toko (data resepnya tetap).
+Schedule::command('pharmacy:prune-prescription-photos')->dailyAt('04:00')->name('prune-prescription-photos');

@@ -56,6 +56,8 @@ class PosSettingsPage extends Component
 
     public bool $serviceChargeDineInOnly = true;
 
+    public string $photoRetentionYears = '0';
+
     public string $qrisText = '';
 
     /** @var TemporaryUploadedFile|null */
@@ -85,6 +87,7 @@ class PosSettingsPage extends Component
         $this->allowControlledDrugs = PosSettings::allowControlledDrugs();
         $this->serviceChargeRate = PosSettings::tenantValue('pos.service_charge_rate');
         $this->serviceChargeDineInOnly = PosSettings::tenantValue('pos.service_charge_dine_in_only') === '1';
+        $this->photoRetentionYears = (string) PosSettings::prescriptionPhotoRetentionYears();
     }
 
     public function updatedQrisImage(): void
@@ -165,6 +168,7 @@ class PosSettingsPage extends Component
             'allowControlledDrugs' => ['boolean'],
             'serviceChargeRate' => ['required', 'numeric', 'min:0', 'max:100'],
             'serviceChargeDineInOnly' => ['boolean'],
+            'photoRetentionYears' => ['required', 'integer', 'min:0', 'max:30'],
         ]);
 
         $quickCash = collect(preg_split('/[\s,;]+/', (string) $validated['quickCash']))
@@ -194,6 +198,7 @@ class PosSettingsPage extends Component
             'pos.allow_controlled_drugs' => $validated['allowControlledDrugs'] ? '1' : '0',
             'pos.service_charge_rate' => (string) (float) $validated['serviceChargeRate'],
             'pos.service_charge_dine_in_only' => $validated['serviceChargeDineInOnly'] ? '1' : '0',
+            'pharmacy.photo_retention_years' => (string) (int) $validated['photoRetentionYears'],
         ]);
 
         $this->quickCash = $quickCash->implode(', ');

@@ -129,6 +129,14 @@
                             @endforeach
                         </x-select>
                     </div>
+                    <div class="grid grid-cols-[8rem_1fr] gap-3.5 items-start">
+                        <div>
+                            <x-input-label for="photoRetentionYears" value="Simpan foto resep" />
+                            <x-text-input wire:model="photoRetentionYears" id="photoRetentionYears" inputmode="numeric" class="w-full font-mono" />
+                            <x-input-error :messages="$errors->get('photoRetentionYears')" class="mt-1.5" />
+                        </div>
+                        <p class="text-[11px] text-slate-400 pt-6">Tahun. Foto resep yang lebih lama dihapus otomatis tiap malam; data resepnya tetap. Isi 0 untuk menyimpan selamanya. Resep apotek umumnya disimpan minimal 5 tahun.</p>
+                    </div>
                     <x-checkbox-card wire:model="allowControlledDrugs" label="Izinkan narkotika & psikotropika dijual lewat kasir" description="Aplikasi tidak membuat laporan SIPNAP dan tidak menjamin kepatuhan regulasi farmasi. Nyalakan hanya jika apotek Anda mencatat dan melaporkannya sendiri." />
                 </section>
             @endif

@@ -110,6 +110,40 @@ class BatchService
     }
 
     /**
+     * Setel batch sesuai hitungan opname. Mengembalikan perubahan bertanda per batch (bukan nilai mutlak).
+     *
+     * @param  array<int, float|int|string>  $counts
+     * @param  array{number: ?string, expires_at: ?string, quantity: float}|null  $extra
+     * @return array<int, float>
+     */
+    public function applyCounts(Product $product, int $outletId, array $counts, ?array $extra): array
+    {
+        $changes = [];
+        $batches = ProductBatch::query()->where('product_id', $product->id)->where('outlet_id', $outletId)->whereIn('id', array_keys($counts))->lockForUpdate()->get()->keyBy('id');
+
+        foreach ($counts as $batchId => $counted) {
+            $batch = $batches->get((int) $batchId);
+            $difference = $batch ? round((float) $counted - (float) $batch->quantity, 3) : 0.0;
+
+            if ($difference == 0.0) {
+                continue;
+            }
+
+            $batch->quantity = round((float) $counted, 3);
+            $batch->save();
+            $changes[$batch->id] = $difference;
+        }
+
+        if ($extra !== null && (float) $extra['quantity'] > 0) {
+            foreach ($this->receive($product, $outletId, (float) $extra['quantity'], $extra['number'] ?? null, $extra['expires_at'] ?? null, $product->cost_price, BatchSource::Adjustment) as $id => $amount) {
+                $changes[$id] = round(($changes[$id] ?? 0) + $amount, 3);
+            }
+        }
+
+        return $changes;
+    }
+
+    /**
      * Kembalikan stok ke batch tertentu (batal penjualan). Batch yang sudah tidak ada diganti batch tanpa nomor.
      *
      * @param  array<int, float>  $allocations  product_batch_id => jumlah

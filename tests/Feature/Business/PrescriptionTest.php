@@ -160,3 +160,22 @@ test('the API records, verifies, and lists prescriptions', function () {
     Features::setEnabled([]);
     $this->getJson('/api/v1/pharmacy/prescriptions')->assertForbidden();
 });
+
+test('prescription photos past the retention period are deleted while the prescription stays', function () {
+    Storage::fake(PrescriptionService::DISK);
+    Storage::disk(PrescriptionService::DISK)->put('resep/lama.jpg', 'x');
+    Storage::disk(PrescriptionService::DISK)->put('resep/baru.jpg', 'x');
+    $old = Prescription::factory()->create(['prescription_date' => today()->subYears(6), 'image_path' => 'resep/lama.jpg']);
+    $recent = Prescription::factory()->create(['prescription_date' => today()->subYears(2), 'image_path' => 'resep/baru.jpg']);
+
+    $this->artisan('pharmacy:prune-prescription-photos')->assertSuccessful();
+    expect($old->fresh()->image_path)->toBe('resep/lama.jpg');
+
+    Setting::put('pharmacy.photo_retention_years', '5');
+    $this->artisan('pharmacy:prune-prescription-photos')->assertSuccessful();
+
+    expect($old->fresh()->image_path)->toBeNull()
+        ->and($recent->fresh()->image_path)->toBe('resep/baru.jpg');
+    Storage::disk(PrescriptionService::DISK)->assertMissing('resep/lama.jpg');
+    Storage::disk(PrescriptionService::DISK)->assertExists('resep/baru.jpg');
+});

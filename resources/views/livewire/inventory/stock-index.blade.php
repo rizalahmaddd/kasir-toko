@@ -211,7 +211,7 @@
 
     <x-modal name="stock-adjust" max-width="md" focusable>
         @if ($product = $this->adjustingProduct)
-            <form wire:submit="saveAdjustment" class="p-5 sm:p-6 space-y-4">
+            <form wire:submit="{{ $adjustType === 'opname' && $product->tracksBatches() ? 'saveBatchOpname' : 'saveAdjustment' }}" class="p-5 sm:p-6 space-y-4">
                 <x-modal-header :title="$product->name" icon="warehouse" closeable>
                     Stok sistem saat ini <strong class="text-slate-200">{{ Num::quantity($product->outletStock()) }} {{ $product->unit }}</strong>@if (app(\App\Support\CurrentOutlet::class)->isMultiOutlet() && $this->outlet) di {{ $this->outlet->name }}@endif
                 </x-modal-header>
@@ -250,6 +250,31 @@
                     </div>
                 @endif
 
+                @if ($adjustType === 'opname' && $product->tracksBatches())
+                    <div class="space-y-2">
+                        <p class="text-[11px] text-slate-400">Hitung fisik tiap batch. Selisihnya dicatat per batch; total stok menjadi jumlah semua hitungan.</p>
+                        @forelse ($this->adjustingBatches as $batch)
+                            <div wire:key="opname-batch-{{ $batch->id }}" class="grid grid-cols-[1fr_8rem] gap-2 items-center rounded-lg border border-slate-800/80 px-3 py-2">
+                                <div class="min-w-0">
+                                    <p class="text-sm font-mono text-slate-100 truncate">{{ $batch->label() }}</p>
+                                    <p class="text-[11px] text-slate-400">Sistem: {{ Num::quantity((float) $batch->quantity) }} {{ $product->unit }}</p>
+                                </div>
+                                <x-text-input wire:model="opnameCounts.{{ $batch->id }}" :aria-label="'Hitung fisik batch '.$batch->label()" inputmode="decimal" class="w-full text-right font-mono tabular-nums" />
+                            </div>
+                        @empty
+                            <p class="text-xs text-slate-400">Belum ada batch bersaldo di outlet ini.</p>
+                        @endforelse
+                        <div class="grid grid-cols-3 gap-2 rounded-lg border border-dashed border-slate-700 p-2.5">
+                            <x-text-input wire:model="opnameExtraNumber" aria-label="Nomor batch yang belum tercatat" class="w-full font-mono" placeholder="Batch baru" />
+                            <x-text-input wire:model="opnameExtraExpiresAt" aria-label="Kedaluwarsa batch baru" type="date" class="w-full" />
+                            <x-text-input wire:model="opnameExtraQuantity" aria-label="Jumlah batch baru" inputmode="decimal" class="w-full text-right font-mono" placeholder="Jumlah" />
+                        </div>
+                        <x-input-error :messages="$errors->get('opnameCounts')" />
+                        @foreach ($errors->get('opnameCounts.*') as $messages)
+                            <x-input-error :messages="$messages" />
+                        @endforeach
+                    </div>
+                @else
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div @class(['sm:col-span-2' => $adjustType !== 'stock_in'])>
                         <x-input-label for="adjustQuantity" :value="$adjustType === 'opname' ? 'Stok fisik ('.$product->unit.')' : 'Jumlah ('.$unitLabel.')'" />
@@ -264,6 +289,7 @@
                         </div>
                     @endif
                 </div>
+                @endif
                 @if ($adjustType === 'stock_in')
                     <p class="text-[11px] text-slate-400 -mt-2">Kalau diisi, HPP produk dihitung ulang dengan rata-rata tertimbang.</p>
                 @endif
@@ -312,7 +338,7 @@
                 <x-modal-actions>
                     <x-secondary-button x-on:click="$dispatch('close')">Batal</x-secondary-button>
                     <x-primary-button wire:loading.attr="disabled">
-                        <x-loading-label target="saveAdjustment" loading="Menyimpan...">Simpan Mutasi Stok</x-loading-label>
+                        <x-loading-label target="saveAdjustment,saveBatchOpname" loading="Menyimpan...">Simpan Mutasi Stok</x-loading-label>
                     </x-primary-button>
                 </x-modal-actions>
             </form>
