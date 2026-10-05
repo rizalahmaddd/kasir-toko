@@ -156,14 +156,15 @@
                     <div class="grid grid-cols-[repeat(auto-fill,minmax(9.5rem,1fr))] sm:grid-cols-[repeat(auto-fill,minmax(10.5rem,1fr))] gap-2.5 sm:gap-3">
                         @foreach ($products->take($limit) as $product)
                             @php
-                                $stock = (float) $product->stock;
+                                $stock = $product->outletStock();
                                 $allowNegative = \App\Support\PosSettings::allowNegativeStock();
                                 $out = $product->track_stock && $stock <= 0 && ! $allowNegative;
                                 $negativeStock = $product->track_stock && $stock <= 0 && $allowNegative;
-                                $low = $product->track_stock && ! $out && ! $negativeStock && $stock <= (float) $product->min_stock;
+                                $low = $product->track_stock && ! $out && ! $negativeStock && $stock <= $product->outletMinStock();
+                                $payload = \App\Livewire\Pos\Cashier::productPayload($product);
                             @endphp
                             <button type="button" wire:key="product-{{ $product->id }}"
-                                data-product="{{ json_encode(\App\Livewire\Pos\Cashier::productPayload($product)) }}"
+                                data-product="{{ json_encode($payload) }}"
                                 @click="add(JSON.parse($el.dataset.product))"
                                 @class([
                                     'group relative text-left rounded-xl border p-2 sm:p-2.5 flex flex-col gap-2 transition-all duration-150 active:scale-[0.97] focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500 cursor-pointer shadow-sm hover:shadow-md hover:border-slate-700/80 select-none',
@@ -206,13 +207,16 @@
 
                                 {{-- Product Name --}}
                                 <span class="text-xs sm:text-[13px] font-semibold text-slate-100 group-hover:text-emerald-600 dark:group-hover:text-white leading-snug line-clamp-2 min-h-[2rem]">
+                                    @if ($payload['rx'])
+                                        <span class="inline-flex align-middle px-1 rounded bg-rose-500/15 text-rose-400 text-[9px] font-extrabold mr-0.5" title="Wajib resep">R</span>
+                                    @endif
                                     {{ $product->name }}
                                 </span>
 
                                 {{-- Price & Stock Footer --}}
                                 <span class="mt-auto flex items-end justify-between gap-1.5 pt-0.5 border-t border-slate-800/40">
                                     <span class="text-sm sm:text-[15px] font-extrabold text-emerald-600 dark:text-emerald-400 tabular-nums tracking-tight">
-                                        {{ \App\Support\NumberFormatter::currency($product->price) }}
+                                        {{ \App\Support\NumberFormatter::currency($product->effectivePrice()) }}
                                     </span>
                                     @if ($product->track_stock)
                                         <span @class([

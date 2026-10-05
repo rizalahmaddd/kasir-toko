@@ -41,6 +41,7 @@ Route::view('hapus-akun', 'legal.delete_account');
 require __DIR__.'/auth.php';
 require __DIR__.'/pos.php';
 require __DIR__.'/master-data.php';
+require __DIR__.'/pharmacy.php';
 require __DIR__.'/reports.php';
 require __DIR__.'/settings.php';
 require __DIR__.'/platform.php';

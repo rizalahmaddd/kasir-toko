@@ -16,6 +16,29 @@
         </div>
     @endif
 
+    @if ($sale->flags)
+        <div class="rounded-xl border border-amber-500/30 bg-amber-500/10 p-4 text-xs text-amber-300 flex items-start gap-3">
+            <i data-lucide="triangle-alert" class="w-4 h-4 shrink-0 mt-0.5"></i>
+            <div>
+                <p class="font-semibold">Transaksi offline ini perlu ditinjau</p>
+                <p class="mt-0.5">{{ implode(' · ', $sale->flagLabels()) }}</p>
+            </div>
+        </div>
+    @endif
+
+    @if ($sale->prescription_id && $sale->prescription)
+        <div class="rounded-xl border border-slate-800 bg-slate-900/80 p-3 text-xs text-slate-300 flex items-center gap-2.5">
+            <i data-lucide="file-heart" class="w-4 h-4 text-emerald-400 shrink-0"></i>
+            <span>Resep
+                @can('pharmacy.prescription.view')
+                    <a href="{{ route('pharmacy.prescriptions.show', $sale->prescription) }}" wire:navigate class="font-mono font-semibold text-emerald-400 hover:underline">{{ $sale->prescription->number }}</a>
+                @else
+                    <span class="font-mono font-semibold">{{ $sale->prescription->number }}</span>
+                @endcan
+                · dr. {{ $sale->prescription->doctor_name }}</span>
+        </div>
+    @endif
+
     <div class="grid lg:grid-cols-[minmax(0,1fr)_20rem] gap-4 sm:gap-6 items-start">
         <div class="space-y-4 sm:space-y-6 min-w-0">
             <div class="bg-slate-900/80 border border-slate-800/80 rounded-xl p-4 sm:p-5">

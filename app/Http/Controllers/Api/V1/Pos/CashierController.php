@@ -16,6 +16,7 @@ use App\Models\Category;
 use App\Models\Customer;
 use App\Models\HeldOrder;
 use App\Models\Product;
+use App\Models\ProductUnit;
 use App\Models\Setting;
 use App\Services\DocumentNumberGenerator;
 use App\Services\Pos\SaleService;
@@ -58,6 +59,10 @@ class CashierController extends Controller
             'receipt_width' => ['sometimes', Rule::in(['58', '80'])],
             'receipt_header' => ['sometimes', 'nullable', 'string', 'max:300'],
             'receipt_footer' => ['sometimes', 'nullable', 'string', 'max:300'],
+            'block_expired_sale' => ['sometimes', 'boolean'],
+            'expiry_warning_days' => ['sometimes', 'integer', 'min:1', 'max:365'],
+            'prescription_mode' => ['sometimes', Rule::in(array_keys(PosSettings::PRESCRIPTION_MODES))],
+            'allow_controlled_drugs' => ['sometimes', 'boolean'],
         ]);
 
         $settings = [];
@@ -87,6 +92,17 @@ class CashierController extends Controller
         }
         if (array_key_exists('receipt_footer', $validated)) {
             $settings['pos.receipt_footer'] = trim((string) $validated['receipt_footer']);
+        }
+
+        foreach (['block_expired_sale', 'allow_controlled_drugs'] as $flag) {
+            if (array_key_exists($flag, $validated)) {
+                $settings["pos.{$flag}"] = $validated[$flag] ? '1' : '0';
+            }
+        }
+        foreach (['expiry_warning_days', 'prescription_mode'] as $key) {
+            if (array_key_exists($key, $validated)) {
+                $settings["pos.{$key}"] = (string) $validated[$key];
+            }
         }
 
         if (! empty($settings)) {
@@ -126,6 +142,11 @@ class CashierController extends Controller
             ], PosSettings::paymentMethods()),
             'qris_enabled' => PosSettings::qrisPayload() !== null,
             'has_open_shift' => $shift !== null,
+            'block_expired_sale' => PosSettings::blockExpiredSale(),
+            'expiry_warning_days' => PosSettings::expiryWarningDays(),
+            'prescription_mode' => PosSettings::prescriptionMode(),
+            'allow_controlled_drugs' => PosSettings::allowControlledDrugs(),
+            'can_verify_prescription' => $user->can('pharmacy.prescription.verify'),
             'held_orders_count' => HeldOrder::query()->where('user_id', $user->id)->forOutlet($outlets->id())->count(),
         ]);
     }
@@ -166,7 +187,7 @@ class CashierController extends Controller
 
         $records = Product::query()
             ->withOutletData()
-            ->with('category')
+            ->with(['category', 'units'])
             ->where('is_active', true)
             ->search($request->query('search'))
             ->when($request->integer('category_id'), fn (Builder $query, int $categoryId) => $query->where('category_id', $categoryId))
@@ -180,17 +201,22 @@ class CashierController extends Controller
     /**
      * Cari produk dari barcode/SKU.
      *
-     * Untuk scanner: barcode dicocokkan dulu, lalu SKU. 404 bila tidak ada produk aktif.
+     * Untuk scanner: barcode produk dicocokkan dulu, lalu barcode satuan jual (`matched_unit_id` menunjuk
+     * satuan yang discan), lalu SKU. 404 bila tidak ada produk aktif.
      */
     #[ApiQuery('code', description: 'Hasil scan barcode atau SKU.', required: true)]
     public function lookup(Request $request): ProductResource
     {
         $code = trim($request->validate(['code' => ['required', 'string', 'max:64']])['code']);
+        $query = fn () => Product::query()->withOutletData()->with(['category', 'units'])->where('is_active', true);
 
-        $product = Product::query()->withOutletData()->with('category')->where('is_active', true)->where('barcode', $code)->first()
-            ?? Product::query()->withOutletData()->with('category')->where('is_active', true)->where('sku', $code)->firstOrFail();
+        $product = $query()->where('barcode', $code)->first();
 
-        return new ProductResource($product);
+        if (! $product && ($unit = ProductUnit::query()->where('barcode', $code)->first())) {
+            $product = $query()->whereKey($unit->product_id)->first()?->setAttribute('matched_unit_id', $unit->id);
+        }
+
+        return new ProductResource($product ?? $query()->where('sku', $code)->firstOrFail());
     }
 
     /**
@@ -281,7 +307,15 @@ class CashierController extends Controller
      *
      * Penolakan bisnis dikembalikan 422 dengan `reason`: `no_shift`, `forbidden_discount`,
      * `unavailable` (context.product_ids), `price_changed` (context.prices), `insufficient_stock`
-     * (context.stock), `total_mismatch`, `underpaid`, `credit_needs_customer`, `overpaid_non_cash`, `outlet_mismatch`.
+     * (context.stock), `total_mismatch`, `underpaid`, `credit_needs_customer`, `overpaid_non_cash`, `outlet_mismatch`,
+     * `unit_unavailable` (context.unit_ids), `expired_batch`, `controlled_drug`, `prescription_required`,
+     * `prescription_unverified`, `prescription_exceeded`, `prescription_invalid`.
+     *
+     * Multi-satuan: baris boleh membawa `unit_id`; `price` adalah harga satuan itu dan `quantity` dalam satuan
+     * itu (stok dipotong quantity × factor). Perubahan harga satuan dikirim di context.unit_prices (per unit_id).
+     * Batch: `batch_id` opsional memilih batch; tanpa itu server memakai FEFO. Resep: kirim `prescription_id`
+     * (resep tersimpan) atau `prescription` (dokter & pasien, dibuat saat checkout). Transaksi `offline` yang
+     * melanggar aturan resep/kedaluwarsa tetap diterima dan ditandai di `flags`.
      */
     #[ApiResponse(SaleDetailResource::class, status: 201, description: 'Transaksi tersimpan (200 bila request ulang dengan client_uuid yang sama).')]
     public function checkout(CheckoutRequest $request, SaleService $sales): SaleDetailResource

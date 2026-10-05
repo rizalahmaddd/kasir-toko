@@ -10,6 +10,22 @@
                 <x-icon-button icon="x" label="Tutup" x-on:click="$dispatch('close')" class="-me-2 -mt-1.5" />
             </div>
 
+            <div x-show="editing.units.length" x-cloak>
+                <x-input-label value="Satuan" />
+                <x-segmented class="w-full flex-wrap [&>*]:flex-1">
+                    <x-tab-button x-bind:aria-pressed="editing.unit_id === null" @click="editing.unit_id = null"
+                        x-bind:class="editing.unit_id === null ? '!bg-emerald-500/10 !text-emerald-600 dark:!text-emerald-400 !border-emerald-500/30' : ''">
+                        <span x-text="`${editing.base_unit} · ${rupiah(editing.base_price)}`"></span>
+                    </x-tab-button>
+                    <template x-for="unit in editing.units" :key="unit.id">
+                        <x-tab-button x-bind:aria-pressed="editing.unit_id === unit.id" @click="editing.unit_id = unit.id"
+                            x-bind:class="editing.unit_id === unit.id ? '!bg-emerald-500/10 !text-emerald-600 dark:!text-emerald-400 !border-emerald-500/30' : ''">
+                            <span x-text="`${unit.name} (${quantity(unit.factor)}) · ${rupiah(unit.price)}`"></span>
+                        </x-tab-button>
+                    </template>
+                </x-segmented>
+            </div>
+
             <div>
                 <x-input-label for="pos-line-qty" value="Jumlah" />
                 <div class="flex items-center gap-2">
@@ -290,4 +306,82 @@
             </template>
         </div>
     @endif
+</x-modal>
+
+{{-- Tautkan resep obat --}}
+<x-modal name="pos-prescription" max-width="lg">
+    <div class="p-5 sm:p-6 space-y-4">
+        <x-modal-header title="Resep obat" icon="file-heart" closeable>
+            <span x-text="config.prescription?.mode === 'strict' ? 'Obat wajib resep hanya bisa diserahkan dengan resep yang sudah diverifikasi apoteker.' : 'Catat dokter dan pasien untuk obat wajib resep.'"></span>
+        </x-modal-header>
+
+        <x-segmented class="w-full [&>*]:flex-1" x-show="config.prescription?.canView && canDraftPrescription">
+            <x-tab-button x-bind:aria-pressed="rx.tab === 'saved'" @click="rx.tab = 'saved'; searchPrescriptions()" x-bind:class="rx.tab === 'saved' ? '!bg-emerald-500/10 !text-emerald-600 dark:!text-emerald-400 !border-emerald-500/30' : ''">Resep tersimpan</x-tab-button>
+            <x-tab-button x-bind:aria-pressed="rx.tab === 'draft'" @click="rx.tab = 'draft'" x-bind:class="rx.tab === 'draft' ? '!bg-emerald-500/10 !text-emerald-600 dark:!text-emerald-400 !border-emerald-500/30' : ''">Isi langsung</x-tab-button>
+        </x-segmented>
+
+        <template x-if="rx.tab === 'saved'">
+            <div class="space-y-3">
+                <div class="relative">
+                    <i data-lucide="search" aria-hidden="true" class="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"></i>
+                    <input type="search" x-model="rx.query" @input.debounce.300ms="searchPrescriptions()" placeholder="Cari nomor resep, pasien, atau dokter" aria-label="Cari resep"
+                        class="w-full h-11 bg-slate-950 border border-slate-800 rounded-lg pl-9 pr-3 text-sm text-slate-100 placeholder:text-slate-400 focus:outline-none focus:border-emerald-500">
+                </div>
+                <div class="rounded-xl border border-slate-800 divide-y divide-slate-800/60 max-h-[45vh] overflow-y-auto custom-scrollbar">
+                    <template x-for="item in rx.results" :key="item.id">
+                        <button type="button" @click="selectPrescription(item)" class="w-full px-3 py-2.5 min-h-[52px] text-left hover:bg-slate-800/60"
+                            :class="cart.prescription?.id === item.id && 'bg-emerald-500/5'">
+                            <span class="flex items-center gap-2">
+                                <span class="font-mono text-xs font-semibold text-slate-100" x-text="item.number"></span>
+                                <span class="text-[11px] text-slate-400" x-text="item.date"></span>
+                                <span class="ml-auto text-[10px] font-bold px-1.5 py-0.5 rounded" :class="item.verified ? 'bg-emerald-500/10 text-emerald-400' : 'bg-amber-500/10 text-amber-400'" x-text="item.verified ? 'TERVERIFIKASI' : 'MENUNGGU APOTEKER'"></span>
+                            </span>
+                            <span class="block text-sm text-slate-200 mt-0.5" x-text="`${item.patient} · dr. ${item.doctor}`"></span>
+                            <span class="block text-[11px] text-slate-400 truncate" x-text="item.items.map((i) => `${i.name} (sisa ${quantity(i.remaining)})`).join(', ')"></span>
+                        </button>
+                    </template>
+                    <p x-show="!rx.loading && !rx.results.length" class="px-3 py-4 text-xs text-slate-400">Belum ada resep yang bisa ditebus.</p>
+                    <p x-show="rx.loading" class="px-3 py-4 text-xs text-slate-400">Mencari…</p>
+                </div>
+                <a x-show="config.prescription?.createUrl" :href="config.prescription?.createUrl" target="_blank" rel="noopener"
+                    class="inline-flex items-center gap-1.5 min-h-[44px] text-xs font-semibold text-emerald-400 hover:underline">
+                    <i data-lucide="file-plus-2" class="w-4 h-4"></i> Catat resep baru di tab lain
+                </a>
+            </div>
+        </template>
+
+        <template x-if="rx.tab === 'draft'">
+            <form @submit.prevent="saveDraftPrescription()" class="space-y-3">
+                <p x-show="!canDraftPrescription" class="text-xs text-amber-300">Mode resep ketat: minta apoteker mencatat dan memverifikasi resep dulu.</p>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                        <x-input-label for="rx-doctor" value="Nama dokter *" />
+                        <x-text-input id="rx-doctor" x-model="rx.draft.doctor_name" maxlength="100" class="w-full" />
+                    </div>
+                    <div>
+                        <x-input-label for="rx-sip" value="No. SIP dokter" />
+                        <x-text-input id="rx-sip" x-model="rx.draft.doctor_sip" maxlength="50" class="w-full" />
+                    </div>
+                    <div>
+                        <x-input-label for="rx-patient" value="Nama pasien *" />
+                        <x-text-input id="rx-patient" x-model="rx.draft.patient_name" maxlength="100" class="w-full" />
+                    </div>
+                    <div>
+                        <x-input-label for="rx-age" value="Umur pasien" />
+                        <x-text-input id="rx-age" x-model="rx.draft.patient_age" inputmode="numeric" class="w-full" />
+                    </div>
+                </div>
+                <div>
+                    <x-input-label for="rx-clinic" value="Klinik / rumah sakit" />
+                    <x-text-input id="rx-clinic" x-model="rx.draft.clinic_name" maxlength="150" class="w-full" />
+                </div>
+                <x-modal-actions>
+                    <x-secondary-button x-on:click="$dispatch('close')">Batal</x-secondary-button>
+                    <x-primary-button x-bind:disabled="!canDraftPrescription">Pakai Resep Ini</x-primary-button>
+                </x-modal-actions>
+            </form>
+        </template>
+
+        <p x-show="rx.error" x-text="rx.error" class="text-xs text-rose-400"></p>
+    </div>
 </x-modal>

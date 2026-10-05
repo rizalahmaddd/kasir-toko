@@ -44,6 +44,14 @@ class PosSettingsPage extends Component
 
     public string $qrisPayload = '';
 
+    public bool $blockExpiredSale = true;
+
+    public string $expiryWarningDays = '30';
+
+    public string $prescriptionMode = 'strict';
+
+    public bool $allowControlledDrugs = false;
+
     public string $qrisText = '';
 
     /** @var TemporaryUploadedFile|null */
@@ -67,6 +75,10 @@ class PosSettingsPage extends Component
         $this->autoPrint = PosSettings::tenantValue('pos.auto_print') === '1';
         $this->quickCash = implode(', ', PosSettings::quickCash());
         $this->qrisPayload = PosSettings::tenantValue('pos.qris_payload');
+        $this->blockExpiredSale = PosSettings::blockExpiredSale();
+        $this->expiryWarningDays = (string) PosSettings::expiryWarningDays();
+        $this->prescriptionMode = PosSettings::prescriptionMode();
+        $this->allowControlledDrugs = PosSettings::allowControlledDrugs();
     }
 
     public function updatedQrisImage(): void
@@ -140,6 +152,10 @@ class PosSettingsPage extends Component
             'receiptFooter' => ['nullable', 'string', 'max:300'],
             'autoPrint' => ['boolean'],
             'quickCash' => ['nullable', 'string', 'max:200'],
+            'blockExpiredSale' => ['boolean'],
+            'expiryWarningDays' => ['required', 'integer', 'min:1', 'max:365'],
+            'prescriptionMode' => ['required', Rule::in(array_keys(PosSettings::PRESCRIPTION_MODES))],
+            'allowControlledDrugs' => ['boolean'],
         ]);
 
         $quickCash = collect(preg_split('/[\s,;]+/', (string) $validated['quickCash']))
@@ -163,6 +179,10 @@ class PosSettingsPage extends Component
             'pos.auto_print' => $validated['autoPrint'] ? '1' : '0',
             'pos.quick_cash' => json_encode($quickCash->all()),
             'pos.qris_payload' => $this->qrisPayload !== '' && Qris::problem($this->qrisPayload) === null ? $this->qrisPayload : '',
+            'pos.block_expired_sale' => $validated['blockExpiredSale'] ? '1' : '0',
+            'pos.expiry_warning_days' => (string) $validated['expiryWarningDays'],
+            'pos.prescription_mode' => $validated['prescriptionMode'],
+            'pos.allow_controlled_drugs' => $validated['allowControlledDrugs'] ? '1' : '0',
         ]);
 
         $this->quickCash = $quickCash->implode(', ');

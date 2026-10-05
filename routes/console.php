@@ -37,3 +37,7 @@ Schedule::command('saas:check-expirations')->dailyAt('08:00')->name('check-subsc
 Schedule::call(function () {
     SubscriptionInvoice::autoCancelStale(72);
 })->hourly()->name('auto-cancel-stale-subscription-invoices');
+
+// Batch & Kedaluwarsa: ringkasan stok hampir kedaluwarsa (Pro) dan audit saldo batch vs stok.
+Schedule::command('stock:notify-expiring')->dailyAt('07:00')->name('notify-expiring-stock');
+Schedule::command('stock:verify-batches')->dailyAt('03:30')->name('verify-batch-stock');

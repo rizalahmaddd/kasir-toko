@@ -31,7 +31,7 @@ class PrintController extends Controller
         $user = $request->user();
         abort_unless($sale->user_id === $user->id || $user->can('sales.view'), 403);
 
-        $sale->load('items', 'payments', 'cashier', 'customer', 'outlet');
+        $sale->load('items.product', 'payments', 'cashier', 'customer', 'outlet');
 
         // Pajak, header, footer, dan QRIS struk mengikuti outlet transaksi, bukan outlet yang sedang dipilih.
         app(CurrentOutlet::class)->set($sale->outlet_id);

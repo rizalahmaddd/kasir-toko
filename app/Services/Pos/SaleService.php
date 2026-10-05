@@ -13,7 +13,9 @@ use App\Models\CashShift;
 use App\Models\Customer;
 use App\Models\Outlet;
 use App\Models\Product;
+use App\Models\ProductBatch;
 use App\Models\ProductOutletPrice;
+use App\Models\ProductUnit;
 use App\Models\Sale;
 use App\Models\SalePayment;
 use App\Models\User;
@@ -24,6 +26,7 @@ use App\Support\PosSettings;
 use App\Support\TenantRule;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
@@ -33,6 +36,7 @@ class SaleService
     public function __construct(
         private DocumentNumberGenerator $numbers,
         private StockService $stock,
+        private PrescriptionService $prescriptions,
     ) {}
 
     /**
@@ -108,10 +112,17 @@ class SaleService
         $products = Product::query()->whereIn('id', $productIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
         $stocks = $this->stock->lockStocks($products->keys(), $outletId);
         $prices = ProductOutletPrice::query()->where('outlet_id', $outletId)->whereIn('product_id', $productIds)->pluck('price', 'product_id');
-        $priceOf = fn (Product $product): int => (int) ($prices[$product->id] ?? $product->price);
+        $units = ProductUnit::withTrashed()->whereIn('id', collect($data['items'])->pluck('unit_id')->filter()->unique())->get()->keyBy('id');
+        $offline = (bool) ($data['offline'] ?? false);
+        $basePriceOf = fn (Product $product): int => (int) ($prices[$product->id] ?? $product->price);
+        $unitOf = fn (array $item): ?ProductUnit => isset($item['unit_id']) ? $units->get($item['unit_id']) : null;
+        $priceOf = fn (Product $product, ?ProductUnit $unit = null): int => $unit ? $unit->priceFrom($basePriceOf($product)) : $basePriceOf($product);
+        $factorOf = fn (?ProductUnit $unit): float => $unit ? (float) $unit->factor : 1.0;
 
         $priceChanges = [];
+        $unitPriceChanges = [];
         $unavailable = [];
+        $unavailableUnits = [];
         foreach ($data['items'] as $item) {
             $product = $products->get($item['product_id']);
 
@@ -121,8 +132,20 @@ class SaleService
                 continue;
             }
 
-            if ((int) $item['price'] !== $priceOf($product)) {
-                $priceChanges[$product->id] = ['price' => $priceOf($product), 'name' => $product->name];
+            $unit = $unitOf($item);
+
+            if (isset($item['unit_id']) && (! $unit || $unit->product_id !== $product->id || ($unit->trashed() && ! $offline))) {
+                $unavailableUnits[] = (int) $item['unit_id'];
+
+                continue;
+            }
+
+            if ((int) $item['price'] !== $priceOf($product, $unit)) {
+                if ($unit) {
+                    $unitPriceChanges[$unit->id] = ['price' => $priceOf($product, $unit), 'name' => "{$product->name} ({$unit->name})", 'product_id' => $product->id];
+                } else {
+                    $priceChanges[$product->id] = ['price' => $priceOf($product), 'name' => $product->name];
+                }
             }
         }
 
@@ -130,14 +153,21 @@ class SaleService
             throw new PosException('Ada produk yang sudah dihapus atau dinonaktifkan. Produk tersebut dikeluarkan dari keranjang.', 'unavailable', ['product_ids' => array_values(array_unique($unavailable))]);
         }
 
-        if ($priceChanges !== []) {
-            $names = collect($priceChanges)->pluck('name')->take(3)->implode(', ');
-
-            throw new PosException("Harga {$names} sudah berubah. Keranjang diperbarui dengan harga terbaru, periksa lalu bayar lagi.", 'price_changed', ['prices' => $priceChanges]);
+        if ($unavailableUnits !== []) {
+            throw new PosException('Ada satuan jual yang sudah dihapus. Ganti satuannya di keranjang lalu bayar lagi.', 'unit_unavailable', ['unit_ids' => array_values(array_unique($unavailableUnits))]);
         }
 
+        if ($priceChanges !== [] || $unitPriceChanges !== []) {
+            $names = collect([...array_values($priceChanges), ...array_values($unitPriceChanges)])->pluck('name')->take(3)->implode(', ');
+
+            throw new PosException("Harga {$names} sudah berubah. Keranjang diperbarui dengan harga terbaru, periksa lalu bayar lagi.", 'price_changed', ['prices' => $priceChanges, 'unit_prices' => $unitPriceChanges]);
+        }
+
+        $baseQuantities = collect($data['items'])->map(fn (array $item) => round((float) $item['quantity'] * $factorOf($unitOf($item)), 3))->all();
+        $prescription = $this->prescriptions->resolveForSale($cashier, $outletId, $products, $data, $baseQuantities);
+
         if (! PosSettings::allowNegativeStock()) {
-            $needed = collect($data['items'])->groupBy('product_id')->map(fn ($lines) => $lines->sum(fn ($line) => (float) $line['quantity']));
+            $needed = collect($data['items'])->keys()->groupBy(fn (int $index) => $data['items'][$index]['product_id'])->map(fn ($indexes) => $indexes->sum(fn (int $index) => $baseQuantities[$index]));
 
             foreach ($needed as $productId => $quantity) {
                 $product = $products->get($productId);
@@ -154,7 +184,7 @@ class SaleService
 
         $taxRate = PosSettings::taxRate();
         $lines = collect($data['items'])->map(fn (array $item) => [
-            'price' => $priceOf($products->get($item['product_id'])),
+            'price' => $priceOf($products->get($item['product_id']), $unitOf($item)),
             'quantity' => (float) $item['quantity'],
             'discount' => (int) ($item['discount'] ?? 0),
         ])->all();
@@ -199,29 +229,63 @@ class SaleService
             'due_amount' => $payments['due'],
             'note' => $data['note'] ?? null,
             'sold_at' => $now,
+            'prescription_id' => $prescription['prescription']?->id,
         ]);
+
+        $flags = $prescription['flags'];
+
+        if ($offline && ! $outlet->isOperational()) {
+            $flags[] = 'outlet_locked_sync';
+        }
+        $allowExpired = $offline || ! PosSettings::blockExpiredSale();
 
         foreach ($data['items'] as $index => $item) {
             $product = $products->get($item['product_id']);
+            $unit = $unitOf($item);
             $line = $totals['lines'][$index];
             $quantity = (float) $item['quantity'];
+            $baseQuantity = $baseQuantities[$index];
 
-            $sale->items()->create([
+            $saleItem = $sale->items()->create([
                 'product_id' => $product->id,
                 'product_name' => $product->name,
                 'sku' => $product->sku,
-                'unit' => $product->unit,
+                'unit' => $unit?->name ?? $product->unit,
                 'quantity' => $quantity,
-                'price' => $priceOf($product),
-                'cost_price' => $product->cost_price,
+                'price' => $priceOf($product, $unit),
+                'cost_price' => (int) round($product->cost_price * $factorOf($unit)),
                 'discount_amount' => $line['discount'],
                 'total' => $line['total'],
                 'note' => $item['note'] ?? null,
+                'product_unit_id' => $unit?->id,
+                'unit_factor' => $factorOf($unit),
+                'base_quantity' => $baseQuantity,
+                'prescription_item_id' => $prescription['items'][$product->id] ?? null,
             ]);
 
             if ($product->track_stock) {
-                $this->stock->move($product, StockMovementType::Sale, -$quantity, $cashier, $sale, $sale->number, null, $outletId);
+                $movement = $this->stock->move($product, StockMovementType::Sale, -$baseQuantity, $cashier, $sale, $sale->number, null, $outletId, [
+                    'allow_expired' => $allowExpired,
+                    'batch_id' => isset($item['batch_id']) ? (int) $item['batch_id'] : null,
+                ]);
+
+                foreach ($movement->batchLines as $batchLine) {
+                    $saleItem->batches()->create(['product_batch_id' => $batchLine->product_batch_id, 'quantity' => abs((float) $batchLine->quantity)]);
+                }
+
+                if ($offline && $movement->batchLines->isNotEmpty() && ProductBatch::query()->whereIn('id', $movement->batchLines->pluck('product_batch_id'))->whereDate('expires_at', '<', today())->exists()) {
+                    $flags[] = 'expired_batch_sold';
+                }
             }
+        }
+
+        if ($prescription['prescription']) {
+            $this->prescriptions->dispense($prescription['prescription'], $sale);
+        }
+
+        if ($flags !== []) {
+            $sale->forceFill(['flags' => array_values(array_unique($flags))])->saveQuietly();
+            Log::warning('Transaksi offline ditandai untuk ditinjau.', ['sale' => $sale->number, 'flags' => $sale->flags]);
         }
 
         foreach ($payments['rows'] as $payment) {
@@ -317,6 +381,17 @@ class SaleService
             'items.*.price' => ['required', 'integer', 'min:0'],
             'items.*.discount' => ['nullable', 'integer', 'min:0'],
             'items.*.note' => ['nullable', 'string', 'max:150'],
+            'items.*.unit_id' => ['nullable', 'integer'],
+            'items.*.batch_id' => ['nullable', 'integer'],
+            'prescription_id' => ['nullable', 'integer'],
+            'prescription' => ['nullable', 'array'],
+            'prescription.doctor_name' => ['required_with:prescription', 'string', 'max:100'],
+            'prescription.doctor_sip' => ['nullable', 'string', 'max:50'],
+            'prescription.clinic_name' => ['nullable', 'string', 'max:150'],
+            'prescription.patient_name' => ['required_with:prescription', 'string', 'max:100'],
+            'prescription.patient_age' => ['nullable', 'integer', 'min:0', 'max:150'],
+            'prescription.patient_phone' => ['nullable', 'string', 'max:30'],
+            'prescription.prescription_date' => ['nullable', 'date'],
             'discount_type' => ['nullable', Rule::in(['percent', 'amount'])],
             'discount_value' => ['nullable', 'numeric', 'min:0'],
             'payments' => ['present', 'array', 'max:6'],
@@ -398,12 +473,17 @@ class SaleService
             $productIds = $locked->items()->whereNotNull('product_id')->pluck('product_id');
             $products = Product::withTrashed()->whereIn('id', $productIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
 
-            foreach ($locked->items as $item) {
+            foreach ($locked->items()->with('batches')->get() as $item) {
                 $product = $products->get($item->product_id);
 
                 if ($product && $product->track_stock) {
-                    $this->stock->move($product, StockMovementType::SaleVoid, (float) $item->quantity, $user, $locked, "Batal {$locked->number}", null, (int) $locked->outlet_id);
+                    $restore = $item->batches->mapWithKeys(fn ($line) => [$line->product_batch_id => (float) $line->quantity])->all();
+                    $this->stock->move($product, StockMovementType::SaleVoid, $item->baseQuantity(), $user, $locked, "Batal {$locked->number}", null, (int) $locked->outlet_id, ['restore' => $restore]);
                 }
+            }
+
+            if ($locked->prescription_id) {
+                $this->prescriptions->undispense($locked);
             }
 
             if ($refundShift) {

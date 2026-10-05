@@ -11,6 +11,7 @@ use App\Models\Product;
 use App\Services\DocumentNumberGenerator;
 use App\Services\OutletService;
 use App\Services\Pos\StockService;
+use App\Services\ProductCapabilityData;
 use App\Support\CurrentOutlet;
 use App\Support\CurrentTenant;
 use App\Support\OpenApi\Attributes\ApiQuery;
@@ -47,7 +48,7 @@ class ProductController extends Controller
 
         $records = Product::query()
             ->withOutletData()
-            ->with('category')
+            ->with(['category', 'units'])
             ->search($request->query('search'))
             ->when($request->query('category_id') === 'none', fn (Builder $query) => $query->whereNull('category_id'))
             ->when(ctype_digit((string) $request->query('category_id')), fn (Builder $query) => $query->where('category_id', (int) $request->query('category_id')))
@@ -75,26 +76,33 @@ class ProductController extends Controller
      * Tambah produk.
      *
      * SKU kosong diisi otomatis (PRD-xxxxx). `stock` di sini menjadi stok awal di outlet yang
-     * sedang dipakai dan tercatat di kartu stok. `price` adalah harga bawaan semua outlet;
+     * sedang dipakai dan tercatat di kartu stok (dengan `batch_number`/`expires_at` untuk produk ber-batch).
+     * `units` mengganti seluruh daftar satuan jual (kirim `id` untuk satuan yang dipertahankan). `price` adalah harga bawaan semua outlet;
      * `outlet_prices` mengisi (atau mengosongkan dengan `price` null) harga khusus tiap outlet.
      */
     #[ApiResponse(ProductResource::class, status: 201)]
-    public function store(ProductRequest $request, DocumentNumberGenerator $numbers, StockService $stock, OutletService $outlets): ProductResource
+    public function store(ProductRequest $request, DocumentNumberGenerator $numbers, StockService $stock, OutletService $outlets, ProductCapabilityData $capabilityData): ProductResource
     {
         $data = $request->validated();
         PlanLimits::ensureCanAdd('products', 'name');
 
-        $product = DB::transaction(function () use ($data, $numbers, $stock, $outlets, $request) {
-            $product = Product::create([
+        $product = DB::transaction(function () use ($data, $numbers, $stock, $outlets, $request, $capabilityData) {
+            $product = new Product([
                 ...$this->attributes($data),
                 'sku' => ($data['sku'] ?? null) ?: $numbers->next('PRD', 5),
                 'stock' => 0,
             ]);
+            $capabilityData->fill($product, $data);
+            $product->save();
+            $capabilityData->afterSave($product, $data);
 
             $initialStock = (float) ($data['stock'] ?? 0);
 
             if ($product->track_stock && $initialStock != 0.0) {
-                $stock->move($product, StockMovementType::Initial, $initialStock, $request->user(), null, 'Stok awal saat produk dibuat', $product->cost_price);
+                $stock->move($product, StockMovementType::Initial, $initialStock, $request->user(), null, 'Stok awal saat produk dibuat', $product->cost_price, null, [
+                    'number' => $data['batch_number'] ?? null,
+                    'expires_at' => $data['expires_at'] ?? null,
+                ]);
             }
 
             $this->saveOutletPrices($product, $data, $outlets);
@@ -110,16 +118,21 @@ class ProductController extends Controller
      *
      * `stock` diabaikan; pakai penyesuaian stok.
      */
-    public function update(ProductRequest $request, Product $product, OutletService $outlets): ProductResource
+    public function update(ProductRequest $request, Product $product, OutletService $outlets, ProductCapabilityData $capabilityData): ProductResource
     {
         $data = $request->validated();
 
-        $product->update([
-            ...$this->attributes($data, $product),
-            'sku' => ($data['sku'] ?? null) ?: $product->sku,
-        ]);
+        DB::transaction(function () use ($product, $data, $outlets, $capabilityData) {
+            $product->fill([
+                ...$this->attributes($data, $product),
+                'sku' => ($data['sku'] ?? null) ?: $product->sku,
+            ]);
+            $capabilityData->fill($product, $data);
+            $product->save();
+            $capabilityData->afterSave($product, $data);
 
-        $this->saveOutletPrices($product, $data, $outlets);
+            $this->saveOutletPrices($product, $data, $outlets);
+        });
 
         return new ProductResource($product->load(['category', 'outletPrices']));
     }

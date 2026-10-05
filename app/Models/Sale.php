@@ -47,6 +47,8 @@ class Sale extends Model
         'voided_at',
         'voided_by',
         'void_reason',
+        'prescription_id',
+        'flags',
     ];
 
     /**
@@ -105,6 +107,31 @@ class Sale extends Model
     }
 
     /**
+     * @return BelongsTo<Prescription, $this>
+     */
+    public function prescription(): BelongsTo
+    {
+        return $this->belongsTo(Prescription::class);
+    }
+
+    public const FLAG_LABELS = [
+        'prescription_unverified' => 'Resep belum diverifikasi',
+        'controlled_drug_sold' => 'Obat narkotika/psikotropika terjual',
+        'expired_batch_sold' => 'Batch kedaluwarsa terjual',
+        'outlet_locked_sync' => 'Disinkron saat outlet terkunci',
+    ];
+
+    /**
+     * Catatan transaksi yang perlu ditinjau, mis. transaksi offline yang lolos aturan resep atau kedaluwarsa.
+     *
+     * @return list<string>
+     */
+    public function flagLabels(): array
+    {
+        return array_map(fn (string $flag) => self::FLAG_LABELS[$flag] ?? $flag, $this->flags ?? []);
+    }
+
+    /**
      * @param  Builder<Sale>  $query
      */
     public function scopeCompleted(Builder $query): void
@@ -138,6 +165,7 @@ class Sale extends Model
             'due_amount' => 'integer',
             'sold_at' => 'datetime',
             'voided_at' => 'datetime',
+            'flags' => 'array',
         ];
     }
 }

@@ -91,6 +91,33 @@
                 <x-checkbox-card wire:model="allowNegativeStock" label="Tetap boleh menjual saat stok di sistem habis" description="Berguna kalau barang fisik ada tapi stok belum dicatat. Stok bisa menjadi minus dan ditandai merah di halaman Stok." />
             </section>
 
+            @if (\App\Support\Features::enabled('business.batch-expiry'))
+                <section class="bg-slate-900/80 border border-slate-800/80 rounded-xl p-4 sm:p-5 space-y-3.5">
+                    <h3 class="text-sm font-bold text-slate-100 flex items-center gap-2"><i data-lucide="calendar-x-2" class="w-4 h-4 text-slate-400"></i> Kedaluwarsa</h3>
+                    <x-checkbox-card wire:model="blockExpiredSale" label="Tolak penjualan batch yang sudah kedaluwarsa" description="Kasir tidak bisa menjual stok yang tanggal kedaluwarsanya sudah lewat. Transaksi offline tetap diterima dan ditandai." />
+                    <div class="max-w-xs">
+                        <x-input-label for="expiryWarningDays" value="Peringatan kedaluwarsa (hari sebelumnya)" />
+                        <x-text-input wire:model="expiryWarningDays" id="expiryWarningDays" inputmode="numeric" class="w-full" />
+                        <x-input-error :messages="$errors->get('expiryWarningDays')" class="mt-1.5" />
+                    </div>
+                </section>
+            @endif
+
+            @if (\App\Support\Features::enabled('business.prescription'))
+                <section class="bg-slate-900/80 border border-slate-800/80 rounded-xl p-4 sm:p-5 space-y-3.5">
+                    <h3 class="text-sm font-bold text-slate-100 flex items-center gap-2"><i data-lucide="file-heart" class="w-4 h-4 text-slate-400"></i> Resep obat</h3>
+                    <div>
+                        <x-input-label for="prescriptionMode" value="Aturan obat wajib resep" />
+                        <x-select id="prescriptionMode" wire:model="prescriptionMode">
+                            @foreach (\App\Support\PosSettings::PRESCRIPTION_MODES as $mode => $label)
+                                <option value="{{ $mode }}">{{ $label }}</option>
+                            @endforeach
+                        </x-select>
+                    </div>
+                    <x-checkbox-card wire:model="allowControlledDrugs" label="Izinkan narkotika & psikotropika dijual lewat kasir" description="Aplikasi tidak membuat laporan SIPNAP dan tidak menjamin kepatuhan regulasi farmasi. Nyalakan hanya jika apotek Anda mencatat dan melaporkannya sendiri." />
+                </section>
+            @endif
+
             <section class="bg-slate-900/80 border border-slate-800/80 rounded-xl p-4 sm:p-5 space-y-3.5">
                 <h3 class="text-sm font-bold text-slate-100 flex items-center gap-2"><i data-lucide="printer" class="w-4 h-4 text-slate-400"></i> Struk</h3>
                 <div>

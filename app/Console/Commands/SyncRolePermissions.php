@@ -16,6 +16,8 @@ class SyncRolePermissions extends Command
      */
     public const OUTLET_PERMISSIONS = ['outlets.view', 'outlets.manage', 'inventory.transfer', 'reports.all-outlets'];
 
+    public const PHARMACY_PERMISSIONS = ['pharmacy.prescription.view', 'pharmacy.prescription.manage', 'pharmacy.prescription.verify'];
+
     protected $signature = 'saas:sync-role-permissions
                             {permission?* : Izin yang ditambahkan ke peran bawaan (default: izin outlet)}';
 

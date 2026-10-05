@@ -3,6 +3,7 @@
 namespace App\Http\Resources\V1\MasterData;
 
 use App\Models\Product;
+use App\Models\ProductUnit;
 use App\Support\CurrentOutlet;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\JsonResource;
@@ -13,14 +14,15 @@ use Illuminate\Http\Resources\Json\JsonResource;
  * `has_outlet_price` menandainya). `stock` dan `min_stock` string desimal (3 digit) milik outlet dan
  * hanya bermakna kalau `track_stock` true. `stock_total` (semua outlet) hanya diisi untuk akun
  * berizin laporan semua outlet di toko multi-outlet. `outlet_prices` (harga khusus tiap outlet) hanya ada di detail,
- * tambah, dan ubah produk.
+ * tambah, dan ubah produk. `custom_attributes` mengikuti skema `product_attributes` di `meta`; `drug_class`
+ * dan `requires_prescription` dipakai kapabilitas resep; `units` satuan jual lain (stok tetap satuan dasar).
  *
  * @mixin Product
  */
 class ProductResource extends JsonResource
 {
     /**
-     * @return array{id: int, sku: string, barcode: string|null, name: string, unit: string, category: CategoryResource|null, cost_price: int, price: int, base_price: int, has_outlet_price: bool, track_stock: bool, stock: numeric-string, stock_total: numeric-string|null, min_stock: numeric-string, is_low_stock: bool, image_url: string|null, is_active: bool, outlet_prices?: list<array{outlet_id: int, price: int}>}
+     * @return array{id: int, sku: string, barcode: string|null, name: string, unit: string, category: CategoryResource|null, cost_price: int, price: int, base_price: int, has_outlet_price: bool, track_stock: bool, stock: numeric-string, stock_total: numeric-string|null, min_stock: numeric-string, is_low_stock: bool, image_url: string|null, is_active: bool, custom_attributes: array<string, mixed>|null, drug_class: string|null, drug_class_label: string|null, requires_prescription: bool, track_batch: bool, units: list<ProductUnitResource>, matched_unit_id?: int, outlet_prices?: list<array{outlet_id: int, price: int}>}
      */
     public function toArray(Request $request): array
     {
@@ -48,6 +50,13 @@ class ProductResource extends JsonResource
             'is_low_stock' => $this->isLowStock(),
             'image_url' => $this->imageUrl(),
             'is_active' => $this->is_active,
+            'custom_attributes' => $this->custom_attributes ?: null,
+            'drug_class' => $this->drug_class,
+            'drug_class_label' => $this->drugClass()?->label(),
+            'requires_prescription' => $this->requires_prescription,
+            'track_batch' => $this->track_batch,
+            'matched_unit_id' => $this->when($this->resource->getAttribute('matched_unit_id') !== null, fn () => (int) $this->resource->getAttribute('matched_unit_id')),
+            'units' => $this->units->map(fn (ProductUnit $unit) => new ProductUnitResource($unit, $this->effectivePrice()))->values()->all(),
             'outlet_prices' => $this->whenLoaded('outletPrices', fn () => $this->outletPrices->map(fn ($row) => ['outlet_id' => (int) $row->outlet_id, 'price' => (int) $row->price])->values()->all()),
         ];
     }

@@ -12,9 +12,13 @@ use App\Models\Tenant;
 use App\Support\CurrentTenant;
 use App\Support\Features;
 use App\Support\StorePresets;
+use App\Support\StorePresets\PresetProduct;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
 use RuntimeException;
+use Spatie\Permission\Models\Permission;
+use Spatie\Permission\Models\Role;
+use Spatie\Permission\PermissionRegistrar;
 
 /**
  * Sets up a tenant from a store-type preset (App\Support\StorePresets) and closes onboarding.
@@ -25,10 +29,15 @@ class StorePresetApplier
     public function __construct(
         private CurrentTenant $currentTenant,
         private DocumentNumberGenerator $numbers,
+        private BusinessCapabilities $capabilities,
     ) {}
 
     /**
-     * @return array{categories_created: int, products_created: int, products_skipped: int}
+     * $capabilities null means the preset's own list; otherwise the business capabilities the owner
+     * kept ticked in the wizard. On a re-apply, capabilities that already hold data stay on.
+     *
+     * @param  list<string>|null  $capabilities
+     * @return array{categories_created: int, products_created: int, products_skipped: int, capabilities: list<string>, capabilities_kept: list<string>}
      *
      * @throws RuntimeException when a preset was already applied and the store has sales.
      */
@@ -38,15 +47,19 @@ class StorePresetApplier
         bool $includeSampleProducts = true,
         ?array $selectedCategories = null,
         ?array $customSettings = null,
+        ?array $capabilities = null,
     ): array {
-        return $this->currentTenant->run($tenant, function () use ($tenant, $type, $includeSampleProducts, $selectedCategories, $customSettings) {
+        return $this->currentTenant->run($tenant, function () use ($tenant, $type, $includeSampleProducts, $selectedCategories, $customSettings, $capabilities) {
             if ($reason = $this->reapplyBlockedReason($tenant)) {
                 throw new RuntimeException($reason);
             }
 
-            return DB::transaction(function () use ($tenant, $type, $includeSampleProducts, $selectedCategories, $customSettings) {
+            $capabilities = array_values(array_intersect($capabilities ?? StorePresets::capabilities($type), Features::optInFeatures()));
+            $kept = $tenant->isOnboarded() ? array_values(array_diff(array_intersect($this->capabilities->withData(), Features::enabledKeys()), $capabilities)) : [];
+
+            return DB::transaction(function () use ($tenant, $type, $includeSampleProducts, $selectedCategories, $customSettings, $capabilities, $kept) {
                 // One summary log entry instead of an audit row and realtime broadcast per product.
-                $result = Model::withoutEvents(fn () => $this->createCatalog($type, $includeSampleProducts, $selectedCategories));
+                $result = Model::withoutEvents(fn () => $this->createCatalog($type, $includeSampleProducts, $selectedCategories, $capabilities));
 
                 $settings = StorePresets::settings($type);
                 if ($customSettings !== null && is_array($customSettings)) {
@@ -77,8 +90,10 @@ class StorePresetApplier
                 }
                 Setting::putMany($settings);
 
-                $kept = array_diff(Features::disabledKeys(), StorePresets::MANAGED_FEATURES);
-                Features::setDisabled([...$kept, ...StorePresets::disabledFeatures($type)]);
+                $untouched = array_diff(Features::disabledKeys(), StorePresets::MANAGED_FEATURES);
+                Features::setDisabled([...$untouched, ...StorePresets::disabledFeatures($type)]);
+                $this->capabilities->sync([...$capabilities, ...$kept]);
+                $this->seedExtraRoles($type);
 
                 $tenant->forceFill(['store_type' => $type, 'onboarded_at' => $tenant->onboarded_at ?? now()])->save();
 
@@ -89,9 +104,29 @@ class StorePresetApplier
                     $result['products_created'],
                 ));
 
-                return $result;
+                return [...$result, 'capabilities' => $capabilities, 'capabilities_kept' => $kept];
             });
         });
+    }
+
+    /**
+     * Peran khas jenis toko (mis. apoteker). Peran yang sudah ada tidak diubah supaya kustomisasi pemilik aman.
+     */
+    private function seedExtraRoles(StoreType $type): void
+    {
+        foreach (StorePresets::for($type)->extraRoles() as $name => $permissions) {
+            if (Role::query()->where('tenant_id', $this->currentTenant->id())->where('name', $name)->where('guard_name', 'web')->exists()) {
+                continue;
+            }
+
+            foreach ($permissions as $permission) {
+                Permission::findOrCreate($permission, 'web');
+            }
+
+            Role::findOrCreate($name, 'web')->syncPermissions($permissions);
+        }
+
+        app(PermissionRegistrar::class)->forgetCachedPermissions();
     }
 
     /**
@@ -124,9 +159,10 @@ class StorePresetApplier
     }
 
     /**
+     * @param  list<string>  $capabilities
      * @return array{categories_created: int, products_created: int, products_skipped: int}
      */
-    private function createCatalog(StoreType $type, bool $includeSampleProducts, ?array $selectedCategories = null): array
+    private function createCatalog(StoreType $type, bool $includeSampleProducts, ?array $selectedCategories, array $capabilities): array
     {
         $result = ['categories_created' => 0, 'products_created' => 0, 'products_skipped' => 0];
         $existingNames = $includeSampleProducts ? Product::query()->pluck('name')->map(fn (string $name) => mb_strtolower($name))->flip() : collect();
@@ -155,8 +191,8 @@ class StorePresetApplier
                 continue;
             }
 
-            foreach ($products as [$name, $cost, $price, $unit, $minStock]) {
-                if ($existingNames->has(mb_strtolower($name))) {
+            foreach ($products as $preset) {
+                if ($existingNames->has(mb_strtolower($preset->name))) {
                     continue;
                 }
 
@@ -166,18 +202,7 @@ class StorePresetApplier
                     continue;
                 }
 
-                Product::query()->create([
-                    'category_id' => $category->id,
-                    'sku' => $this->numbers->next('PRD', 5),
-                    'name' => $name,
-                    'unit' => $unit,
-                    'cost_price' => $cost,
-                    'price' => $price,
-                    'track_stock' => $minStock !== null,
-                    'stock' => 0,
-                    'min_stock' => $minStock ?? 0,
-                    'is_active' => true,
-                ]);
+                $this->createProduct($category, $preset, $capabilities);
 
                 $result['products_created']++;
                 $remaining = $remaining === null ? null : $remaining - 1;
@@ -203,6 +228,46 @@ class StorePresetApplier
         }
 
         return $result;
+    }
+
+    /**
+     * Data khusus usaha (atribut, golongan obat, batch, satuan) hanya diisi untuk kapabilitas yang dinyalakan.
+     *
+     * @param  list<string>  $capabilities
+     */
+    private function createProduct(Category $category, PresetProduct $preset, array $capabilities): void
+    {
+        $attributes = in_array('business.product-attributes', $capabilities, true) && $preset->attributes !== [] ? $preset->attributes : null;
+        $pharmacy = in_array('business.prescription', $capabilities, true);
+
+        $product = Product::query()->create([
+            'category_id' => $category->id,
+            'sku' => $this->numbers->next('PRD', 5),
+            'name' => $preset->name,
+            'unit' => $preset->unit,
+            'cost_price' => $preset->cost,
+            'price' => $preset->price,
+            'track_stock' => $preset->minStock !== null,
+            'stock' => 0,
+            'min_stock' => $preset->minStock ?? 0,
+            'is_active' => true,
+            'custom_attributes' => $attributes,
+            'attributes_search' => $attributes ? Product::searchTextFor($attributes) : null,
+            'drug_class' => $pharmacy ? $preset->drugClass?->value : null,
+            'requires_prescription' => $pharmacy && $preset->requiresPrescription(),
+            'track_batch' => $preset->trackBatch && $preset->minStock !== null && in_array('business.batch-expiry', $capabilities, true),
+        ]);
+
+        if (in_array('business.multi-unit', $capabilities, true)) {
+            foreach ($preset->units as $order => $unit) {
+                $product->units()->create([
+                    'name' => $unit['name'],
+                    'factor' => $unit['factor'],
+                    'price' => $unit['price'],
+                    'sort_order' => $order + 1,
+                ]);
+            }
+        }
     }
 
     /**

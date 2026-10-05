@@ -18,8 +18,17 @@ class Features
 {
     public const DISABLED_KEY = 'features.disabled';
 
+    public const ENABLED_KEY = 'features.enabled';
+
+    /**
+     * Modul yang fiturnya mati sampai dinyalakan (disimpan sebagai daftar enabled), supaya fitur
+     * baru di modul ini tidak otomatis menyala di toko yang sudah berjalan.
+     */
+    public const OPT_IN_MODULES = ['business'];
+
     public const MODULE_CATEGORIES = [
         'data' => 'Data & Operasional',
+        'business' => 'Fitur Khusus Usaha',
         'system' => 'Laporan & Sistem',
     ];
 
@@ -105,6 +114,34 @@ class Features
                 ],
             ],
         ],
+        'business' => [
+            'label' => 'Fitur Khusus Usaha',
+            'category' => 'business',
+            'icon' => 'briefcase-business',
+            'description' => 'Kemampuan khas jenis usaha tertentu. Dinyalakan otomatis oleh preset jenis toko dan bisa diubah kapan saja.',
+            'features' => [
+                'product-attributes' => [
+                    'label' => 'Atribut Produk Khusus',
+                    'description' => 'Isian tambahan di data produk sesuai jenis toko, mis. zat aktif, golongan obat, atau merek.',
+                    'routes' => [],
+                ],
+                'multi-unit' => [
+                    'label' => 'Multi-Satuan',
+                    'description' => 'Satuan bertingkat dengan konversi dan harga sendiri, mis. box/strip/tablet atau dus/pak/pcs.',
+                    'routes' => [],
+                ],
+                'batch-expiry' => [
+                    'label' => 'Batch & Kedaluwarsa',
+                    'description' => 'Stok per nomor batch dan tanggal kedaluwarsa, penjualan FEFO, dan peringatan barang hampir kedaluwarsa.',
+                    'routes' => ['inventory.expiry*'],
+                ],
+                'prescription' => [
+                    'label' => 'Resep Obat',
+                    'description' => 'Golongan obat, obat keras wajib resep, pencatatan & verifikasi resep, salinan resep, dan etiket.',
+                    'routes' => ['pharmacy.*'],
+                ],
+            ],
+        ],
         'reports' => [
             'label' => 'Laporan',
             'category' => 'system',
@@ -179,7 +216,7 @@ class Features
         $disabled = self::disabledKeys();
 
         if (str_contains($key, '.')) {
-            return ! in_array(Str::before($key, '.'), $disabled, true) && ! in_array($key, $disabled, true);
+            return ! in_array(Str::before($key, '.'), $disabled, true) && self::featureSwitchedOn($key, $disabled);
         }
 
         if (in_array($key, $disabled, true)) {
@@ -187,12 +224,31 @@ class Features
         }
 
         foreach (array_keys(self::MODULES[$key]['features']) as $feature) {
-            if (! in_array("{$key}.{$feature}", $disabled, true)) {
+            if (self::featureSwitchedOn("{$key}.{$feature}", $disabled)) {
                 return true;
             }
         }
 
         return false;
+    }
+
+    /**
+     * Sakelar fitur itu sendiri, tanpa melihat sakelar modulnya.
+     *
+     * @param  list<string>|null  $disabled
+     */
+    public static function featureSwitchedOn(string $key, ?array $disabled = null): bool
+    {
+        if (self::isOptIn($key)) {
+            return in_array($key, self::enabledKeys(), true);
+        }
+
+        return ! in_array($key, $disabled ?? self::disabledKeys(), true);
+    }
+
+    public static function isOptIn(string $key): bool
+    {
+        return in_array(Str::before($key, '.'), self::OPT_IN_MODULES, true);
     }
 
     /**
@@ -291,6 +347,54 @@ class Features
 
         Setting::put(self::DISABLED_KEY, json_encode($valid));
         app()->forgetInstance(self::DISABLED_KEY);
+    }
+
+    /**
+     * Fitur modul opt-in yang sedang dinyalakan.
+     *
+     * @return list<string>
+     */
+    public static function enabledKeys(): array
+    {
+        if (! app()->bound(self::ENABLED_KEY)) {
+            app()->scoped(self::ENABLED_KEY, function (): array {
+                $decoded = json_decode(Setting::get(self::ENABLED_KEY) ?? '[]', true);
+
+                return is_array($decoded) ? array_values(array_filter($decoded, 'is_string')) : [];
+            });
+        }
+
+        return app(self::ENABLED_KEY);
+    }
+
+    /**
+     * @param  list<string>  $keys
+     */
+    public static function setEnabled(array $keys): void
+    {
+        $valid = array_values(array_filter(array_unique($keys), fn (string $key) => str_contains($key, '.') && self::isKnown($key) && self::isOptIn($key)));
+        sort($valid);
+
+        Setting::put(self::ENABLED_KEY, json_encode($valid));
+        app()->forgetInstance(self::ENABLED_KEY);
+    }
+
+    /**
+     * Daftar fitur modul opt-in (kapabilitas usaha), mis. "business.multi-unit".
+     *
+     * @return list<string>
+     */
+    public static function optInFeatures(): array
+    {
+        $keys = [];
+
+        foreach (self::OPT_IN_MODULES as $module) {
+            foreach (array_keys(self::MODULES[$module]['features']) as $feature) {
+                $keys[] = "{$module}.{$feature}";
+            }
+        }
+
+        return $keys;
     }
 
     public static function isKnown(string $key): bool

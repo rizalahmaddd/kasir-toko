@@ -5,17 +5,21 @@ namespace App\Http\Controllers\Api\V1\Inventory;
 use App\Enums\StockMovementType;
 use App\Http\Controllers\Api\V1\Controller;
 use App\Http\Requests\Api\V1\Inventory\StockAdjustmentRequest;
+use App\Http\Resources\V1\Inventory\ProductBatchResource;
 use App\Http\Resources\V1\Inventory\StockMovementResource;
 use App\Http\Resources\V1\Inventory\StockSummaryResource;
 use App\Http\Resources\V1\MasterData\ProductResource;
 use App\Models\Product;
+use App\Models\ProductBatch;
 use App\Models\ProductStock;
+use App\Models\ProductUnit;
 use App\Models\StockMovement;
 use App\Services\Pos\StockService;
 use App\Support\CurrentOutlet;
 use App\Support\OpenApi\Attributes\ApiQuery;
 use App\Support\OpenApi\Attributes\ApiResponse;
 use App\Support\OpenApi\Attributes\ApiTag;
+use App\Support\PosSettings;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -41,7 +45,7 @@ class StockController extends Controller
 
         $records = Product::query()
             ->withOutletData()
-            ->with('category')
+            ->with(['category', 'units'])
             ->where('track_stock', true)
             ->search($request->query('search'))
             ->when($level === 'low', fn (Builder $query) => $query->lowStock()->whereOutletStock('>', 0))
@@ -114,6 +118,10 @@ class StockController extends Controller
      * `stock_out` mengurangi (wajib `note`), `opname` mengisi `quantity` dengan hasil hitung fisik
      * dan sistem mencatat selisihnya. Semuanya berlaku di outlet yang sedang dipakai; outlet yang
      * terkunci batas paket ditolak dengan 423 `outlet_locked`.
+     *
+     * `unit_id` (stok masuk/keluar) mengisi `quantity` dan `unit_cost` dalam satuan itu; disimpan dalam satuan
+     * dasar. Produk ber-batch: stok masuk wajib `batch_number` (422 `batch_required`), `expires_at` opsional;
+     * stok keluar boleh memilih `batch_id`, tanpa itu diambil FEFO.
      */
     #[ApiResponse(StockMovementResource::class, status: 201)]
     public function adjust(StockAdjustmentRequest $request, StockService $stock): StockMovementResource
@@ -127,8 +135,58 @@ class StockController extends Controller
             $request->user(),
             ($data['note'] ?? null) ?: null,
             $data['type'] === 'stock_in' && isset($data['unit_cost']) ? (int) $data['unit_cost'] : null,
+            null,
+            isset($data['unit_id']) ? ProductUnit::query()->find($data['unit_id']) : null,
+            [
+                'number' => $data['batch_number'] ?? null,
+                'expires_at' => $data['expires_at'] ?? null,
+                'batch_id' => $data['batch_id'] ?? null,
+            ],
         );
 
         return new StockMovementResource($movement->load(['product', 'user']));
+    }
+
+    /**
+     * Batch produk di outlet aktif.
+     *
+     * Batch bersaldo (bukan nol) urut FEFO: kedaluwarsa paling awal dulu, tanpa tanggal paling akhir.
+     */
+    #[ApiResponse(ProductBatchResource::class, collection: true)]
+    public function batches(Product $product): AnonymousResourceCollection
+    {
+        Gate::authorize('view-master-data');
+
+        return ProductBatchResource::collection(
+            ProductBatch::query()->where('product_id', $product->id)->where('outlet_id', app(CurrentOutlet::class)->idOrPrimary())->where('quantity', '!=', 0)->fefo()->get()
+        );
+    }
+
+    /**
+     * Stok hampir/sudah kedaluwarsa.
+     *
+     * Batch bersaldo di outlet aktif yang kedaluwarsa sebelum `days` hari lagi (default pengaturan
+     * peringatan toko), termasuk yang sudah lewat. Khusus paket Pro.
+     */
+    #[ApiQuery('days', 'integer', 'Batas hari ke depan, 0-365.')]
+    #[ApiQuery('expired', 'boolean', 'Hanya yang sudah lewat tanggal.')]
+    #[ApiResponse(ProductBatchResource::class, paginated: true)]
+    public function expiring(Request $request): AnonymousResourceCollection
+    {
+        Gate::authorize('view-master-data');
+
+        $days = min(365, max(0, $request->integer('days', PosSettings::expiryWarningDays())));
+
+        $records = ProductBatch::query()
+            ->with('product')
+            ->whereHas('product', fn (Builder $query) => $query->where('track_batch', true))
+            ->where('outlet_id', app(CurrentOutlet::class)->idOrPrimary())
+            ->where('quantity', '>', 0)
+            ->whereNotNull('expires_at')
+            ->when($request->boolean('expired'), fn (Builder $query) => $query->whereDate('expires_at', '<', today()), fn (Builder $query) => $query->whereDate('expires_at', '<=', today()->addDays($days)))
+            ->orderBy('expires_at')
+            ->paginate($this->perPage($request));
+
+        return ProductBatchResource::collection($records);
     }
 }

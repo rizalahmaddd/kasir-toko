@@ -24,6 +24,15 @@ class PosSettings
         'pos.auto_print' => '0',
         'pos.quick_cash' => '[10000,20000,50000,100000]',
         'pos.qris_payload' => '',
+        'pos.block_expired_sale' => '1',
+        'pos.expiry_warning_days' => '30',
+        'pos.prescription_mode' => 'strict',
+        'pos.allow_controlled_drugs' => '0',
+    ];
+
+    public const PRESCRIPTION_MODES = [
+        'strict' => 'Ketat: obat wajib resep hanya bisa dijual dengan resep yang sudah diverifikasi',
+        'warn' => 'Peringatan: cukup isi nama dokter dan pasien',
     ];
 
     /**
@@ -101,6 +110,29 @@ class PosSettings
         $values = json_decode(self::get('pos.quick_cash'), true);
 
         return array_values(array_filter(array_map('intval', is_array($values) ? $values : []), fn (int $value) => $value > 0));
+    }
+
+    public static function blockExpiredSale(): bool
+    {
+        return self::get('pos.block_expired_sale') === '1';
+    }
+
+    public static function expiryWarningDays(): int
+    {
+        return max(1, min(365, (int) self::get('pos.expiry_warning_days')));
+    }
+
+    public static function prescriptionMode(): string
+    {
+        return self::get('pos.prescription_mode') === 'warn' ? 'warn' : 'strict';
+    }
+
+    /**
+     * Narkotika & psikotropika dijual lewat kasir hanya kalau pemilik membukanya sendiri.
+     */
+    public static function allowControlledDrugs(): bool
+    {
+        return self::get('pos.allow_controlled_drugs') === '1';
     }
 
     /**

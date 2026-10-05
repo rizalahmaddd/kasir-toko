@@ -2,15 +2,19 @@
 
 namespace App\Services\Pos;
 
+use App\Enums\BatchSource;
 use App\Enums\StockMovementType;
 use App\Events\ProductChanged;
 use App\Models\Outlet;
 use App\Models\Product;
 use App\Models\ProductStock;
+use App\Models\ProductUnit;
 use App\Models\StockMovement;
+use App\Models\StockMovementBatch;
 use App\Models\User;
 use App\Services\StockAlertNotifier;
 use App\Support\CurrentOutlet;
+use App\Support\NumberFormatter;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
@@ -18,18 +22,28 @@ use Illuminate\Support\Facades\DB;
 
 class StockService
 {
+    public function __construct(private BatchService $batches) {}
+
     /**
      * Mutasi stok di satu outlet untuk produk yang sudah dikunci (lockForUpdate) oleh pemanggil.
-     * $quantity bertanda: positif menambah, negatif mengurangi. products.stock (total semua outlet)
-     * ikut berubah di transaksi yang sama; stock_before/after pada kartu stok adalah stok outlet.
+     * $quantity bertanda (satuan dasar): positif menambah, negatif mengurangi. products.stock (total semua
+     * outlet) ikut berubah di transaksi yang sama; stock_before/after pada kartu stok adalah stok outlet.
+     *
+     * Untuk produk ber-batch, $batch mengarahkan batch mana yang dipakai: number & expires_at (stok masuk),
+     * restore (batal penjualan, product_batch_id => jumlah), lots (transfer masuk), batch_id (batch pilihan
+     * saat keluar), dan allow_expired (default true; checkout online mematikannya). Alokasi batch yang
+     * terjadi tersedia di relasi batchLines pada mutasi yang dikembalikan.
+     *
+     * @param  array{number?: ?string, expires_at?: ?string, restore?: array<int, float>, lots?: list<array{number: ?string, expires_at: ?string, quantity: float, unit_cost: ?int}>, batch_id?: ?int, allow_expired?: bool}  $batch
      */
-    public function move(Product $product, StockMovementType $type, float $quantity, ?User $user, ?Model $reference = null, ?string $note = null, ?int $unitCost = null, ?int $outletId = null): StockMovement
+    public function move(Product $product, StockMovementType $type, float $quantity, ?User $user, ?Model $reference = null, ?string $note = null, ?int $unitCost = null, ?int $outletId = null, array $batch = []): StockMovement
     {
         $outletId ??= $this->currentOutletId();
         $stock = $this->lockStock($product, $outletId);
 
         $before = (float) $stock->stock;
         $after = round($before + $quantity, 3);
+        $allocations = $product->tracksBatches() ? $this->allocateBatches($product, $type, $quantity, $outletId, $before, $unitCost, $batch) : [];
 
         $stock->stock = $after;
         $stock->save();
@@ -41,7 +55,7 @@ class StockService
 
         app(StockAlertNotifier::class)->notifyIfNeeded($product, $before, $after, $outletId, $stock->min_stock !== null ? (float) $stock->min_stock : null);
 
-        return StockMovement::create([
+        $movement = StockMovement::create([
             'outlet_id' => $outletId,
             'product_id' => $product->id,
             'user_id' => $user?->id,
@@ -54,6 +68,58 @@ class StockService
             'reference_id' => $reference?->getKey(),
             'note' => $note,
         ]);
+
+        $lines = collect($allocations)->map(fn (float $amount, int $batchId) => StockMovementBatch::query()->create([
+            'stock_movement_id' => $movement->id,
+            'product_batch_id' => $batchId,
+            'quantity' => $quantity < 0 ? -$amount : $amount,
+        ]))->values();
+
+        return $movement->setRelation('batchLines', $lines);
+    }
+
+    /**
+     * @param  array<string, mixed>  $intent
+     * @return array<int, float> product_batch_id => jumlah (positif)
+     */
+    private function allocateBatches(Product $product, StockMovementType $type, float $quantity, int $outletId, float $before, ?int $unitCost, array $intent): array
+    {
+        $this->batches->reconcile($product, $outletId, $before);
+
+        if ($quantity < 0) {
+            return $this->batches->allocateOut($product, $outletId, -$quantity, $intent['allow_expired'] ?? true, $intent['batch_id'] ?? null)['allocations'];
+        }
+
+        if (isset($intent['restore'])) {
+            return $this->batches->restore($product, $outletId, $intent['restore'], $quantity, BatchSource::SaleVoid);
+        }
+
+        if (isset($intent['lots'])) {
+            $allocations = [];
+            $left = $quantity;
+
+            foreach ($intent['lots'] as $lot) {
+                $amount = min(round((float) $lot['quantity'], 3), $left);
+
+                if ($amount <= 0) {
+                    continue;
+                }
+
+                $allocations += $this->batches->receive($product, $outletId, $amount, $lot['number'], $lot['expires_at'], $lot['unit_cost'] ?? $unitCost, BatchSource::Transfer);
+                $left = round($left - $amount, 3);
+            }
+
+            return $left > 0 ? $allocations + $this->batches->receive($product, $outletId, $left, null, null, $unitCost, BatchSource::Transfer) : $allocations;
+        }
+
+        $source = match ($type) {
+            StockMovementType::Initial => BatchSource::Opening,
+            StockMovementType::StockIn => BatchSource::StockIn,
+            StockMovementType::SaleVoid => BatchSource::SaleVoid,
+            default => BatchSource::Adjustment,
+        };
+
+        return $this->batches->receive($product, $outletId, $quantity, $intent['number'] ?? null, $intent['expires_at'] ?? null, $unitCost ?? $product->cost_price, $source);
     }
 
     /**
@@ -115,24 +181,42 @@ class StockService
     }
 
     /**
-     * Penyesuaian manual dari halaman Stok. Opname: $quantity adalah hasil hitung fisik di outlet itu,
-     * bukan selisih. Stok masuk dengan harga beli memperbarui HPP (satu per produk) dengan rata-rata
-     * tertimbang dari stok total semua outlet.
+     * Penyesuaian manual dari halaman Stok. Opname: $quantity adalah hasil hitung fisik di outlet itu
+     * (satuan dasar), bukan selisih. Stok masuk/keluar boleh dalam satuan lain ($unit): jumlah dan harga
+     * beli dikonversi ke satuan dasar. Stok masuk dengan harga beli memperbarui HPP (satu per produk)
+     * dengan rata-rata tertimbang dari stok total semua outlet.
+     *
+     * @param  array{number?: ?string, expires_at?: ?string, batch_id?: ?int}  $batch
      */
-    public function adjust(Product $product, StockMovementType $type, float $quantity, User $user, ?string $note = null, ?int $unitCost = null, ?int $outletId = null): StockMovement
+    public function adjust(Product $product, StockMovementType $type, float $quantity, User $user, ?string $note = null, ?int $unitCost = null, ?int $outletId = null, ?ProductUnit $unit = null, array $batch = []): StockMovement
     {
         if (! in_array($type, [StockMovementType::StockIn, StockMovementType::StockOut, StockMovementType::Opname], true)) {
             throw new PosException('Jenis penyesuaian stok tidak dikenal.');
         }
 
+        if ($unit !== null && $type !== StockMovementType::Opname) {
+            if ($unit->product_id !== $product->id) {
+                throw new PosException('Satuan tidak cocok dengan produknya.');
+            }
+
+            $factor = (float) $unit->factor;
+            $quantity = round($quantity * $factor, 3);
+            $unitCost = $unitCost === null ? null : (int) round($unitCost / $factor);
+            $note = trim(($note ?? '').' ('.NumberFormatter::quantity($quantity / $factor)." {$unit->name})");
+        }
+
         $outletId ??= $this->currentOutletId();
         app(CurrentOutlet::class)->ensureOperational($outletId);
 
-        return DB::transaction(function () use ($product, $type, $quantity, $user, $note, $unitCost, $outletId) {
+        return DB::transaction(function () use ($product, $type, $quantity, $user, $note, $unitCost, $outletId, $batch) {
             $locked = Product::query()->whereKey($product->id)->lockForUpdate()->firstOrFail();
 
             if (! $locked->track_stock) {
                 throw new PosException("Stok {$locked->name} tidak dilacak. Aktifkan \"Lacak stok\" di data produk dulu.");
+            }
+
+            if ($type === StockMovementType::StockIn && $locked->tracksBatches() && blank($batch['number'] ?? null)) {
+                throw new PosException("Isi nomor batch untuk {$locked->name}. Tanggal kedaluwarsa boleh dikosongkan kalau barangnya tidak punya.", 'batch_required');
             }
 
             $outletStock = (float) $this->lockStock($locked, $outletId)->stock;
@@ -160,7 +244,7 @@ class StockService
                 $locked->cost_price = (int) round(($existing * $locked->cost_price + $quantity * $unitCost) / ($existing + $quantity));
             }
 
-            $movement = $this->move($locked, $type, $delta, $user, null, $note, $unitCost, $outletId);
+            $movement = $this->move($locked, $type, $delta, $user, null, $note, $unitCost, $outletId, $batch);
             ProductChanged::dispatch($locked);
 
             return $movement;

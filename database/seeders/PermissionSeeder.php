@@ -68,6 +68,20 @@ class PermissionSeeder extends Seeder
                 'description' => 'Menambah, mengubah, menonaktifkan outlet, mengatur akses pengguna, pajak, harga, dan metode bayar per outlet.',
             ],
         ],
+        'Farmasi' => [
+            'pharmacy.prescription.view' => [
+                'label' => 'Lihat Resep & Data Pasien',
+                'description' => 'Melihat daftar resep, data pasien, foto resep, dan laporan obat keras.',
+            ],
+            'pharmacy.prescription.manage' => [
+                'label' => 'Input Resep',
+                'description' => 'Mencatat resep baru dan menautkannya ke transaksi di kasir.',
+            ],
+            'pharmacy.prescription.verify' => [
+                'label' => 'Verifikasi Resep (Apoteker)',
+                'description' => 'Memverifikasi resep sehingga obat keras bisa diserahkan.',
+            ],
+        ],
         'Laporan & Audit' => [
             'reports.sales.view' => [
                 'label' => 'Laporan Penjualan',
@@ -116,10 +130,12 @@ class PermissionSeeder extends Seeder
             'reports.sales.view', 'reports.activity.view',
             'settings.company.manage', 'settings.pos.manage',
             'users.manage',
+            'pharmacy.prescription.view', 'pharmacy.prescription.manage',
         ],
         'kasir' => [
             'pos.sell', 'receivables.manage',
             'master-data.view',
+            'pharmacy.prescription.view', 'pharmacy.prescription.manage',
         ],
         'staff' => [
             'master-data.view', 'inventory.manage', 'inventory.transfer',

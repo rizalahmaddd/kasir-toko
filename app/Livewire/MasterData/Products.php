@@ -2,6 +2,7 @@
 
 namespace App\Livewire\MasterData;
 
+use App\Enums\DrugClass;
 use App\Enums\StockMovementType;
 use App\Livewire\Concerns\WithCrudActions;
 use App\Livewire\Concerns\WithRealtimeRefresh;
@@ -10,14 +11,19 @@ use App\Models\Outlet;
 use App\Models\Product;
 use App\Models\ProductOutletPrice;
 use App\Models\ProductStock;
+use App\Models\ProductUnit;
 use App\Services\DocumentNumberGenerator;
 use App\Services\OutletService;
 use App\Services\Pos\StockService;
+use App\Services\ProductCapabilityData;
 use App\Services\ProductImportService;
 use App\Support\CurrentOutlet;
 use App\Support\CurrentTenant;
 use App\Support\NumberFormatter;
 use App\Support\PlanLimits;
+use App\Support\ProductAttributes;
+use App\Support\StorePresets;
+use App\Support\StorePresets\AttributeField;
 use App\Support\TenantRule;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection;
@@ -77,6 +83,28 @@ class Products extends Component
      * @var array<int|string, string>
      */
     public array $outletMinStocks = [];
+
+    /**
+     * @var array<string, mixed>
+     */
+    public array $custom_attributes = [];
+
+    public string $drug_class = '';
+
+    public bool $requires_prescription = false;
+
+    public bool $track_batch = false;
+
+    public string $initial_batch_number = '';
+
+    public string $initial_expires_at = '';
+
+    /**
+     * Satuan jual tambahan; stok tetap dicatat dalam satuan dasar ($unit).
+     *
+     * @var list<array{id: ?int, name: string, factor: string, price: string, barcode: string, is_default_sale: bool}>
+     */
+    public array $units = [];
 
     /** @var TemporaryUploadedFile|null */
     public $image = null;
@@ -151,9 +179,52 @@ class Products extends Component
         return $current->isMultiOutlet() ? Outlet::query()->whereIn('id', $current->accessibleIds())->byPriority()->get() : new Collection;
     }
 
-    public function save(DocumentNumberGenerator $numbers, StockService $stockService, OutletService $outlets): void
+    public function addUnit(): void
+    {
+        if (count($this->units) < 10) {
+            $this->units[] = ['id' => null, 'name' => '', 'factor' => '', 'price' => '', 'barcode' => '', 'is_default_sale' => false];
+        }
+    }
+
+    public function removeUnit(int $index): void
+    {
+        unset($this->units[$index]);
+        $this->units = array_values($this->units);
+    }
+
+    public function updatedDrugClass(string $value): void
+    {
+        $this->requires_prescription = DrugClass::tryFrom($value)?->requiresPrescriptionByDefault() ?? false;
+    }
+
+    /**
+     * @return list<AttributeField>
+     */
+    public function attributeFields(): array
+    {
+        return ProductAttributes::fields();
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function unitSuggestions(): array
+    {
+        $type = app(CurrentTenant::class)->get()?->store_type;
+
+        return array_values(array_unique([...($type ? StorePresets::suggestedUnits($type) : []), ...self::UNITS]));
+    }
+
+    public function save(DocumentNumberGenerator $numbers, StockService $stockService, OutletService $outlets, ProductCapabilityData $capabilityData): void
     {
         $this->authorizeManage();
+        $this->units = collect($this->units)->map(fn (array $unit) => [
+            ...$unit,
+            'name' => trim((string) $unit['name']),
+            'factor' => str_replace(',', '.', trim((string) $unit['factor'])),
+            'price' => preg_replace('/\D/', '', (string) $unit['price']) ?? '',
+            'barcode' => trim((string) $unit['barcode']),
+        ])->values()->all();
 
         $this->sku = strtoupper(trim($this->sku));
         $this->barcode = trim($this->barcode);
@@ -167,6 +238,7 @@ class Products extends Component
         $this->outletMinStocks = collect($this->outletMinStocks)->map(fn ($value) => str_replace(',', '.', trim((string) $value)))->all();
         $validated = $this->validate();
         $isEditing = (bool) $this->editingId;
+        ProductCapabilityData::ensureUniqueBarcodes($this->editingId, $validated['barcode'] ?? null, $validated['units'] ?? []);
 
         if (! $isEditing) {
             PlanLimits::ensureCanAdd('products', 'name');
@@ -185,7 +257,7 @@ class Products extends Component
             'is_active' => $validated['is_active'],
         ];
 
-        DB::transaction(function () use ($isEditing, $attributes, $validated, $stockService, $outlets) {
+        DB::transaction(function () use ($isEditing, $attributes, $validated, $stockService, $outlets, $capabilityData) {
             if ($isEditing) {
                 $product = Product::findOrFail($this->editingId);
                 $product->fill($attributes);
@@ -202,13 +274,18 @@ class Products extends Component
                 $product->image_path = null;
             }
 
+            $capabilityData->fill($product, $validated);
             $product->save();
+            $capabilityData->afterSave($product, $validated);
 
             $this->saveOutletOverrides($product, $outlets, $stockService);
 
             $initialStock = (float) ($validated['stock'] ?? 0);
             if (! $isEditing && $product->track_stock && $initialStock != 0.0) {
-                $stockService->move($product, StockMovementType::Initial, $initialStock, auth()->user(), null, 'Stok awal saat produk dibuat', $product->cost_price);
+                $stockService->move($product, StockMovementType::Initial, $initialStock, auth()->user(), null, 'Stok awal saat produk dibuat', $product->cost_price, null, [
+                    'number' => $validated['initial_batch_number'] ?? null,
+                    'expires_at' => $validated['initial_expires_at'] ?? null,
+                ]);
             }
         });
 
@@ -306,7 +383,7 @@ class Products extends Component
 
     protected function resetForm(): void
     {
-        $this->reset(['category_id', 'sku', 'barcode', 'name', 'cost_price', 'price', 'image', 'currentImageUrl', 'removeImage', 'outletPrices', 'outletMinStocks']);
+        $this->reset(['category_id', 'sku', 'barcode', 'name', 'cost_price', 'price', 'image', 'currentImageUrl', 'removeImage', 'outletPrices', 'outletMinStocks', 'custom_attributes', 'drug_class', 'requires_prescription', 'track_batch', 'initial_batch_number', 'initial_expires_at', 'units']);
         $this->unit = 'pcs';
         $this->track_stock = true;
         $this->stock = '0';
@@ -331,6 +408,18 @@ class Products extends Component
         $this->outletPrices = ProductOutletPrice::query()->where('product_id', $record->id)->pluck('price', 'outlet_id')->map(fn ($price) => (string) $price)->all();
         $this->outletMinStocks = ProductStock::query()->where('product_id', $record->id)->whereNotNull('min_stock')->pluck('min_stock', 'outlet_id')->map(fn ($min) => rtrim(rtrim((string) $min, '0'), '.'))->all();
         $this->currentImageUrl = $record->imageUrl();
+        $this->custom_attributes = $record->custom_attributes ?? [];
+        $this->drug_class = (string) $record->drug_class;
+        $this->requires_prescription = $record->requires_prescription;
+        $this->track_batch = $record->track_batch;
+        $this->units = $record->units()->get()->map(fn (ProductUnit $unit) => [
+            'id' => $unit->id,
+            'name' => $unit->name,
+            'factor' => rtrim(rtrim((string) $unit->factor, '0'), '.'),
+            'price' => $unit->price === null ? '' : (string) $unit->price,
+            'barcode' => (string) $unit->barcode,
+            'is_default_sale' => $unit->is_default_sale,
+        ])->all();
     }
 
     protected function rules(): array
@@ -350,6 +439,9 @@ class Products extends Component
             'outletPrices.*' => ['nullable', 'integer', 'min:0', 'max:999999999999'],
             'outletMinStocks.*' => ['nullable', 'numeric', 'min:0', 'max:99999999'],
             'image' => ['nullable', 'image', 'max:2048'],
+            'initial_batch_number' => ['nullable', 'string', 'max:50'],
+            'initial_expires_at' => ['nullable', 'date'],
+            ...ProductCapabilityData::rules(),
         ];
     }
 
@@ -363,6 +455,7 @@ class Products extends Component
             'sku.regex' => 'SKU hanya boleh huruf, angka, titik, garis bawah, strip, dan garis miring.',
             'barcode.unique' => 'Barcode ini sudah dipakai produk lain.',
             'price.required' => 'Harga jual wajib diisi.',
+            ...ProductCapabilityData::messages(),
         ];
     }
 }

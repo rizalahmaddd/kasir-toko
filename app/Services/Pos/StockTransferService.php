@@ -6,6 +6,9 @@ use App\Enums\StockMovementType;
 use App\Events\ProductChanged;
 use App\Models\Outlet;
 use App\Models\Product;
+use App\Models\ProductBatch;
+use App\Models\StockMovement;
+use App\Models\StockMovementBatch;
 use App\Models\StockTransfer;
 use App\Models\User;
 use App\Services\DocumentNumberGenerator;
@@ -75,8 +78,8 @@ class StockTransferService
 
                 $transfer->items()->create(['product_id' => $product->id, 'quantity' => $quantity, 'unit_cost' => $product->cost_price]);
 
-                $this->stock->move($product, StockMovementType::TransferOut, -$quantity, $user, $transfer, "{$transfer->number} ke {$to->name}", $product->cost_price, $from->id);
-                $this->stock->move($product, StockMovementType::TransferIn, $quantity, $user, $transfer, "{$transfer->number} dari {$from->name}", $product->cost_price, $to->id);
+                $out = $this->stock->move($product, StockMovementType::TransferOut, -$quantity, $user, $transfer, "{$transfer->number} ke {$to->name}", $product->cost_price, $from->id);
+                $this->stock->move($product, StockMovementType::TransferIn, $quantity, $user, $transfer, "{$transfer->number} dari {$from->name}", $product->cost_price, $to->id, $this->lotsFrom($out));
 
                 ProductChanged::dispatch($product);
             }
@@ -123,8 +126,8 @@ class StockTransferService
                     throw new PosException("Transfer tidak bisa dibatalkan: stok {$product->name} di {$to->name} sudah tidak cukup (tersisa ".NumberFormatter::quantity(max(0, $available))." {$product->unit}).");
                 }
 
-                $this->stock->move($product, StockMovementType::TransferOut, -$quantity, $user, $locked, "Batal {$locked->number}", $item->unit_cost, $to->id);
-                $this->stock->move($product, StockMovementType::TransferIn, $quantity, $user, $locked, "Batal {$locked->number}", $item->unit_cost, $from->id);
+                $out = $this->stock->move($product, StockMovementType::TransferOut, -$quantity, $user, $locked, "Batal {$locked->number}", $item->unit_cost, $to->id);
+                $this->stock->move($product, StockMovementType::TransferIn, $quantity, $user, $locked, "Batal {$locked->number}", $item->unit_cost, $from->id, $this->lotsFrom($out));
             }
 
             $locked->update([
@@ -137,6 +140,27 @@ class StockTransferService
 
             return $locked;
         });
+    }
+
+    /**
+     * Batch yang keluar dari outlet asal dibuat ulang di tujuan dengan nomor & tanggal kedaluwarsa yang sama.
+     *
+     * @return array{lots?: list<array{number: ?string, expires_at: ?string, quantity: float, unit_cost: ?int}>}
+     */
+    private function lotsFrom(StockMovement $out): array
+    {
+        if ($out->batchLines->isEmpty()) {
+            return [];
+        }
+
+        $batches = ProductBatch::query()->whereIn('id', $out->batchLines->pluck('product_batch_id'))->get()->keyBy('id');
+
+        return ['lots' => $out->batchLines->map(fn (StockMovementBatch $line) => [
+            'number' => $batches->get($line->product_batch_id)?->batch_number,
+            'expires_at' => $batches->get($line->product_batch_id)?->expires_at?->toDateString(),
+            'quantity' => abs((float) $line->quantity),
+            'unit_cost' => $batches->get($line->product_batch_id)?->unit_cost,
+        ])->values()->all()];
     }
 
     /**

@@ -178,6 +178,7 @@ test('every page still renders when every other feature is switched off', functi
     foreach ($pages as $route) {
         $keep = Features::featuresForRoute($route->getName());
         Features::setDisabled($allFeatures->diff($keep)->values()->all());
+        Features::setEnabled(array_values(array_filter($keep, Features::isOptIn(...))));
 
         $this->get(route($route->getName()))->assertOk();
     }
@@ -208,6 +209,8 @@ test('every detail page still renders with seeded data when every other feature 
         if ($record === null) {
             continue;
         }
+
+        Features::setEnabled(array_values(array_filter(Features::featuresForRoute($route->getName()), Features::isOptIn(...))));
 
         foreach ([[], $allFeatures->diff(Features::featuresForRoute($route->getName()))->values()->all()] as $disabled) {
             Features::setDisabled($disabled);

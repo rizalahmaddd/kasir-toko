@@ -26,6 +26,25 @@
         <x-icon-button icon="trash-2" label="Kosongkan keranjang" tone="danger" x-show="cart.items.length" @click="$dispatch('open-modal', 'pos-clear')" />
     </div>
 
+    <div x-show="needsPrescription || cart.prescription || cart.prescriptionDraft" x-cloak
+        class="shrink-0 flex items-center gap-2.5 px-3 sm:px-4 py-2 border-b border-slate-800/80"
+        :class="cart.prescription || cart.prescriptionDraft ? 'bg-emerald-500/5' : 'bg-rose-500/10'">
+        <i data-lucide="file-heart" class="w-4 h-4 shrink-0" :class="cart.prescription || cart.prescriptionDraft ? 'text-emerald-400' : 'text-rose-400'"></i>
+        <div class="min-w-0 flex-1 text-[11px] leading-snug">
+            <template x-if="cart.prescription">
+                <span class="text-slate-200"><span class="font-mono font-semibold" x-text="cart.prescription.number"></span> · <span x-text="cart.prescription.patient"></span></span>
+            </template>
+            <template x-if="!cart.prescription && cart.prescriptionDraft">
+                <span class="text-slate-200" x-text="`Resep dr. ${cart.prescriptionDraft.doctor_name} · ${cart.prescriptionDraft.patient_name}`"></span>
+            </template>
+            <template x-if="!cart.prescription && !cart.prescriptionDraft">
+                <span class="font-semibold text-rose-300">Ada obat wajib resep di keranjang</span>
+            </template>
+        </div>
+        <x-text-button size="sm" tone="emerald" @click="openPrescription()" x-text="cart.prescription || cart.prescriptionDraft ? 'Ganti' : 'Tautkan resep'"></x-text-button>
+        <x-icon-button icon="x" label="Lepas resep" x-show="cart.prescription || cart.prescriptionDraft" @click="clearPrescription()" />
+    </div>
+
     <div class="flex-1 min-h-0 overflow-y-auto overscroll-contain custom-scrollbar">
         <template x-if="!cart.items.length">
             <div class="h-full flex flex-col items-center justify-center text-center p-8 gap-3 select-none">
@@ -43,7 +62,10 @@
             <template x-for="line in cart.items" :key="line.key">
                 <li class="px-3 sm:px-4 py-2.5 flex items-start gap-2.5 hover:bg-slate-800/50 transition-colors">
                     <button type="button" @click="editLine(line)" class="flex-1 min-w-0 text-left rounded-lg -m-1 p-1 hover:bg-slate-800/40 focus:outline-none focus-visible:ring-1 focus-visible:ring-emerald-500/50">
-                        <span class="block text-[13px] font-bold text-slate-100 leading-snug line-clamp-2" x-text="line.name"></span>
+                        <span class="block text-[13px] font-bold text-slate-100 leading-snug line-clamp-2">
+                            <span x-show="line.rx" class="inline-flex align-middle px-1 rounded bg-rose-500/15 text-rose-400 text-[9px] font-extrabold mr-0.5" title="Wajib resep">R</span>
+                            <span x-text="line.name"></span>
+                        </span>
                         <div class="flex items-center gap-1.5 mt-0.5">
                             <span class="text-[11px] text-slate-400 tabular-nums" x-text="`${rupiah(line.price)} × ${quantity(line.quantity)} ${line.unit}`"></span>
                             <span x-show="line.discount > 0" class="px-1.5 py-0.2 rounded bg-emerald-500/10 text-emerald-400 text-[10px] font-bold tabular-nums" x-text="`-${rupiah(lineDiscount(line))}`"></span>

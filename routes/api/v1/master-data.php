@@ -23,6 +23,8 @@ Route::prefix('inventory')->name('inventory.')->middleware('feature:inventory.st
     Route::get('stock/summary', [StockController::class, 'summary'])->name('stock.summary');
     Route::get('movements', [StockController::class, 'movements'])->name('movements.index');
     Route::post('adjustments', [StockController::class, 'adjust'])->name('adjustments.store');
+    Route::get('products/{product}/batches', [StockController::class, 'batches'])->middleware('feature:business.batch-expiry')->name('batches.index');
+    Route::get('expiring', [StockController::class, 'expiring'])->middleware(['feature:business.batch-expiry', 'pro'])->name('expiring.index');
 
     Route::middleware('feature:inventory.transfer')->prefix('transfers')->name('transfers.')->group(function () {
         Route::get('/', [StockTransferController::class, 'index'])->name('index');

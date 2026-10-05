@@ -1,6 +1,7 @@
 <?php
 
 use App\Models\Customer;
+use App\Models\Prescription;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\User;
@@ -82,6 +83,21 @@ new class extends Component
                 'sub'    => fn($r) => collect([$r->code, $r->contact_person, $r->phone])->filter()->implode(' · '),
                 'scope'  => fn($qb) => $qb->orderBy('name'),
                 'flags'  => fn($r) => $r->is_active ? [] : [['label' => 'Nonaktif', 'color' => 'slate']],
+            ];
+        }
+
+        if ($user->can('pharmacy.prescription.view') && Features::enabled('business.prescription')) {
+            $sections[] = [
+                'model'  => Prescription::class,
+                'fields' => ['number', 'patient_name', 'doctor_name'],
+                'group'  => 'Resep',
+                'icon'   => 'file-heart',
+                'color'  => 'rose',
+                'label'  => fn($r) => $r->number.' · '.$r->patient_name,
+                'url'    => fn($r) => route('pharmacy.prescriptions.show', $r->id),
+                'sub'    => fn($r) => 'dr. '.$r->doctor_name.' · '.$r->prescription_date->translatedFormat('d M Y'),
+                'scope'  => fn($qb) => $qb->latest('prescription_date'),
+                'flags'  => fn($r) => [['label' => $r->status->label(), 'color' => $r->status->color()]],
             ];
         }
 

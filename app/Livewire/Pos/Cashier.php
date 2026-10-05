@@ -8,7 +8,9 @@ use App\Models\Category;
 use App\Models\Customer;
 use App\Models\HeldOrder;
 use App\Models\Outlet;
+use App\Models\Prescription;
 use App\Models\Product;
+use App\Models\ProductUnit;
 use App\Services\DocumentNumberGenerator;
 use App\Services\Pos\PosException;
 use App\Services\Pos\ShiftService;
@@ -126,6 +128,7 @@ class Cashier extends Component
     {
         return Product::query()
             ->withOutletData()
+            ->with('units')
             ->where('is_active', true)
             ->search($this->search)
             ->when($this->categoryId, fn (Builder $query) => $query->where('category_id', $this->categoryId))
@@ -202,8 +205,16 @@ class Cashier extends Component
             return null;
         }
 
-        $product = Product::query()->withOutletData()->where('is_active', true)->where('barcode', $code)->first()
-            ?? Product::query()->withOutletData()->where('is_active', true)->where('sku', $code)->first();
+        $query = fn () => Product::query()->withOutletData()->with('units')->where('is_active', true);
+        $product = $query()->where('barcode', $code)->first();
+
+        if (! $product && Features::enabled('business.multi-unit') && ($unit = ProductUnit::query()->where('barcode', $code)->first())) {
+            $product = $query()->whereKey($unit->product_id)->first();
+
+            return $product ? [...self::productPayload($product), 'unit_id' => $unit->id] : null;
+        }
+
+        $product ??= $query()->where('sku', $code)->first();
 
         return $product ? self::productPayload($product) : null;
     }
@@ -221,6 +232,7 @@ class Cashier extends Component
 
         return Product::query()
             ->withOutletData()
+            ->with('units')
             ->whereIn('products.id', $ids)
             ->where('is_active', true)
             ->get()
@@ -405,15 +417,57 @@ class Cashier extends Component
      */
     public static function productPayload(Product $product): array
     {
+        $price = $product->effectivePrice();
+
         return [
             'id' => $product->id,
             'name' => $product->name,
             'sku' => $product->sku,
             'unit' => $product->unit,
-            'price' => $product->effectivePrice(),
+            'price' => $price,
             'track' => $product->track_stock,
             'stock' => $product->track_stock ? $product->outletStock() : null,
+            'units' => Features::enabled('business.multi-unit') ? $product->units->map(fn (ProductUnit $unit) => [
+                'id' => $unit->id,
+                'name' => $unit->name,
+                'factor' => (float) $unit->factor,
+                'price' => $unit->priceFrom($price),
+                'default' => $unit->is_default_sale,
+            ])->values()->all() : [],
+            'rx' => $product->requires_prescription && Features::enabled('business.prescription'),
         ];
+    }
+
+    /**
+     * Resep yang masih bisa ditebus, untuk ditautkan ke keranjang.
+     *
+     * @return list<array<string, mixed>>
+     */
+    #[Renderless]
+    public function searchPrescriptions(string $term = ''): array
+    {
+        if (! Features::enabled('business.prescription') || ! auth()->user()->can('pharmacy.prescription.view')) {
+            return [];
+        }
+
+        return Prescription::query()
+            ->open()
+            ->with('items')
+            ->search($term)
+            ->latest('prescription_date')
+            ->latest('id')
+            ->limit(20)
+            ->get()
+            ->map(fn (Prescription $prescription) => [
+                'id' => $prescription->id,
+                'number' => $prescription->number,
+                'patient' => $prescription->patient_name,
+                'doctor' => $prescription->doctor_name,
+                'date' => $prescription->prescription_date->translatedFormat('d M Y'),
+                'verified' => $prescription->isVerified(),
+                'items' => $prescription->items->map(fn ($item) => ['product_id' => $item->product_id, 'name' => $item->product_name, 'remaining' => $item->remaining()])->values()->all(),
+            ])
+            ->all();
     }
 
     /**
@@ -434,6 +488,14 @@ class Cashier extends Component
             'quickCash' => PosSettings::quickCash(),
             'methods' => collect(PosSettings::paymentMethods())->map(fn ($method) => ['value' => $method->value, 'label' => $method->shortLabel(), 'icon' => $method->icon()])->all(),
             'checkoutUrl' => route('pos.checkout'),
+            'multiUnit' => Features::enabled('business.multi-unit'),
+            'prescription' => [
+                'enabled' => Features::enabled('business.prescription'),
+                'mode' => PosSettings::prescriptionMode(),
+                'canVerify' => $user->can('pharmacy.prescription.verify'),
+                'canView' => $user->can('pharmacy.prescription.view'),
+                'createUrl' => $user->can('pharmacy.prescription.manage') ? route('pharmacy.prescriptions', ['create' => 1]) : null,
+            ],
             'qris' => PosSettings::qrisPayload() !== null,
             'display' => [
                 'enabled' => $this->displayAvailable(),

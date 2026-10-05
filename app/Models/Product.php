@@ -2,10 +2,13 @@
 
 namespace App\Models;
 
+use App\Enums\DrugClass;
 use App\Events\ProductChanged;
 use App\Models\Concerns\Auditable;
 use App\Models\Concerns\BelongsToTenant;
 use App\Support\CurrentOutlet;
+use App\Support\Features;
+use App\Support\StorePresets;
 use Database\Factories\ProductFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -36,6 +39,11 @@ class Product extends Model
         'min_stock',
         'image_path',
         'is_active',
+        'custom_attributes',
+        'attributes_search',
+        'drug_class',
+        'requires_prescription',
+        'track_batch',
     ];
 
     /**
@@ -68,6 +76,12 @@ class Product extends Model
             }
         });
 
+        static::saving(function (Product $product) {
+            if ($product->isDirty('custom_attributes')) {
+                $product->attributes_search = self::searchTextFor($product->custom_attributes ?? []);
+            }
+        });
+
         static::softDeleted(function (Product $product) {
             if ($product->barcode !== null) {
                 $product->forceFill(['barcode' => null])->saveQuietly();
@@ -89,6 +103,50 @@ class Product extends Model
     public function stockMovements(): HasMany
     {
         return $this->hasMany(StockMovement::class);
+    }
+
+    /**
+     * @return HasMany<ProductUnit, $this>
+     */
+    public function units(): HasMany
+    {
+        return $this->hasMany(ProductUnit::class)->orderBy('sort_order')->orderBy('factor');
+    }
+
+    /**
+     * @return HasMany<ProductBatch, $this>
+     */
+    public function batches(): HasMany
+    {
+        return $this->hasMany(ProductBatch::class);
+    }
+
+    /**
+     * Nilai atribut yang ditandai bisa dicari, digabung jadi satu kolom supaya pencarian tidak perlu JSON_SEARCH.
+     *
+     * @param  array<string, mixed>  $attributes
+     */
+    public static function searchTextFor(array $attributes): ?string
+    {
+        $text = collect(StorePresets::searchableAttributeKeys())
+            ->map(fn (string $key) => is_scalar($attributes[$key] ?? null) ? trim((string) $attributes[$key]) : '')
+            ->filter()
+            ->implode(' | ');
+
+        return $text === '' ? null : mb_substr($text, 0, 255);
+    }
+
+    public function drugClass(): ?DrugClass
+    {
+        return DrugClass::tryFrom((string) $this->drug_class);
+    }
+
+    /**
+     * Batch & kedaluwarsa dicatat untuk produk ini (kapabilitas menyala, produk dilacak stok & batch-nya).
+     */
+    public function tracksBatches(): bool
+    {
+        return $this->track_stock && $this->track_batch && Features::enabled('business.batch-expiry');
     }
 
     /**
@@ -205,7 +263,9 @@ class Product extends Model
         $query->where(function (Builder $query) use ($term) {
             $query->where('name', 'like', "%{$term}%")
                 ->orWhere('sku', 'like', "%{$term}%")
-                ->orWhere('barcode', $term);
+                ->orWhere('barcode', $term)
+                ->orWhere('attributes_search', 'like', "%{$term}%")
+                ->orWhereHas('units', fn (Builder $query) => $query->where('barcode', $term));
         });
     }
 
@@ -267,6 +327,9 @@ class Product extends Model
             'stock' => 'decimal:3',
             'min_stock' => 'decimal:3',
             'is_active' => 'boolean',
+            'custom_attributes' => 'array',
+            'requires_prescription' => 'boolean',
+            'track_batch' => 'boolean',
         ];
     }
 }

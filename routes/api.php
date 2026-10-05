@@ -23,6 +23,7 @@ Route::prefix('v1')->name('api.v1.')->middleware('throttle:api')->group(function
         require __DIR__.'/api/v1/general.php';
         require __DIR__.'/api/v1/master-data.php';
         require __DIR__.'/api/v1/pos.php';
+        require __DIR__.'/api/v1/pharmacy.php';
         require __DIR__.'/api/v1/reports.php';
     });
 });

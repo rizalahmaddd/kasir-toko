@@ -7,9 +7,12 @@ use App\Models\CashShift;
 use App\Models\Category;
 use App\Models\Customer;
 use App\Models\Outlet;
+use App\Models\Prescription;
 use App\Models\Product;
+use App\Models\ProductBatch;
 use App\Models\ProductOutletPrice;
 use App\Models\ProductStock;
+use App\Models\ProductUnit;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\SalePayment;
@@ -187,6 +190,28 @@ class TenantDataExporter
                 'count' => fn () => StockTransfer::query()->count(),
                 'rows' => fn () => StockTransfer::query()->with(['fromOutlet', 'toOutlet'])->withCount('items')->orderBy('id')->lazy()->map(fn (StockTransfer $t) => [$t->id, $t->number, $t->fromOutlet?->name, $t->toOutlet?->name, $t->status, $t->transferred_at, $t->note, $t->items_count]),
             ],
+            'satuan_produk' => [
+                'label' => 'Satuan jual produk',
+                'headers' => ['ID', 'Produk ID', 'Produk', 'Satuan', 'Isi (satuan dasar)', 'Harga Tetap', 'Barcode', 'Default Kasir', 'Dihapus'],
+                'count' => fn () => ProductUnit::withTrashed()->count(),
+                'rows' => fn () => ProductUnit::withTrashed()->with('product')->orderBy('id')->lazy()->map(fn (ProductUnit $u) => [$u->id, $u->product_id, $u->product?->name, $u->name, $u->factor, $u->price, $u->barcode, $u->is_default_sale, $u->deleted_at]),
+            ],
+            'batch_stok' => [
+                'label' => 'Batch & kedaluwarsa',
+                'headers' => ['ID', 'Produk ID', 'Produk', 'Outlet', 'No. Batch', 'Kedaluwarsa', 'Jumlah', 'Harga Beli', 'Diterima', 'Asal'],
+                'count' => fn () => ProductBatch::query()->count(),
+                'rows' => fn () => ProductBatch::query()->with(['product', 'outlet'])->orderBy('id')->lazy()->map(fn (ProductBatch $b) => [$b->id, $b->product_id, $b->product?->name, $b->outlet?->name, $b->batch_number, $b->expires_at?->toDateString(), $b->quantity, $b->unit_cost, $b->received_at, $b->source->label()]),
+            ],
+            // Data pasien (UU PDP): hanya ikut bila pengekspor berizin melihat resep.
+            ...(auth()->user()?->can('pharmacy.prescription.view') ? ['resep' => [
+                'label' => 'Resep obat',
+                'headers' => ['ID', 'Nomor', 'Tanggal', 'Dokter', 'SIP', 'Klinik', 'Pasien', 'Umur', 'Telepon', 'Status', 'Diverifikasi', 'Obat'],
+                'count' => fn () => Prescription::query()->count(),
+                'rows' => fn () => Prescription::query()->with('items')->orderBy('id')->lazy()->map(fn (Prescription $p) => [
+                    $p->id, $p->number, $p->prescription_date->toDateString(), $p->doctor_name, $p->doctor_sip, $p->clinic_name, $p->patient_name, $p->patient_age, $p->patient_phone,
+                    $p->status->label(), $p->verified_at, $p->items->map(fn ($item) => "{$item->product_name} ({$item->quantity_prescribed}, ditebus {$item->quantity_dispensed})")->implode('; '),
+                ]),
+            ]] : []),
             'pengaturan' => [
                 'label' => 'Pengaturan toko',
                 'headers' => ['Kunci', 'Nilai'],

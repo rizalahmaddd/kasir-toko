@@ -85,6 +85,9 @@
                                     <span class="font-semibold text-slate-100">{{ Num::quantity($stock) }}</span>
                                 @endif
                                 <span class="text-slate-400">{{ $product->unit }}</span>
+                                @if ($product->units->isNotEmpty() && $stock > 0 && \App\Support\Features::enabled('business.multi-unit'))
+                                    <div class="text-[11px] text-slate-400">{{ Num::unitBreakdown($stock, $product->unit, $product->units) }}</div>
+                                @endif
                             </x-table.td>
                             <x-table.td align="right" class="tabular-nums text-slate-400">{{ Num::quantity($product->outletMinStock()) }}</x-table.td>
                             <x-table.td align="right">
@@ -118,6 +121,42 @@
                     <x-secondary-button size="xs" tone="emerald" wire:click="openAdjust({{ $filteredProduct->id }}, 'stock_in')" class="ms-auto">Sesuaikan stok</x-secondary-button>
                 @endif
             </div>
+
+            @if ($filteredBatches->isNotEmpty())
+                <div class="rounded-xl border border-slate-800 bg-slate-900/60 overflow-x-auto">
+                    <table class="w-full text-xs">
+                        <thead class="text-slate-400 text-left bg-slate-950/60">
+                            <tr>
+                                <th class="py-2 px-3 font-semibold">Batch</th>
+                                <th class="py-2 px-3 font-semibold">Kedaluwarsa</th>
+                                <th class="py-2 px-3 font-semibold text-right">Sisa</th>
+                                <th class="py-2 px-3 font-semibold hidden sm:table-cell">Asal</th>
+                            </tr>
+                        </thead>
+                        <tbody class="divide-y divide-slate-800/60">
+                            @foreach ($filteredBatches as $batch)
+                                @php $daysLeft = $batch->expires_at ? today()->diffInDays($batch->expires_at, false) : null; @endphp
+                                <tr wire:key="batch-{{ $batch->id }}">
+                                    <td class="py-2 px-3 font-mono text-slate-200">{{ $batch->batch_number ?: 'Tanpa nomor' }}</td>
+                                    <td class="py-2 px-3">
+                                        @if ($batch->expires_at === null)
+                                            <span class="text-slate-400">-</span>
+                                        @elseif ($daysLeft < 0)
+                                            <x-badge color="rose">KEDALUWARSA {{ $batch->expires_at->translatedFormat('d M Y') }}</x-badge>
+                                        @elseif ($daysLeft <= \App\Support\PosSettings::expiryWarningDays())
+                                            <x-badge color="amber">{{ $batch->expires_at->translatedFormat('d M Y') }} · {{ (int) $daysLeft }} hari</x-badge>
+                                        @else
+                                            <span class="text-slate-300">{{ $batch->expires_at->translatedFormat('d M Y') }}</span>
+                                        @endif
+                                    </td>
+                                    <td @class(['py-2 px-3 text-right tabular-nums font-semibold', 'text-rose-400' => (float) $batch->quantity < 0, 'text-slate-100' => (float) $batch->quantity >= 0])>{{ Num::quantity((float) $batch->quantity) }} {{ $filteredProduct->unit }}</td>
+                                    <td class="py-2 px-3 text-slate-400 hidden sm:table-cell">{{ $batch->source->label() }} · {{ $batch->received_at->translatedFormat('d M Y') }}</td>
+                                </tr>
+                            @endforeach
+                        </tbody>
+                    </table>
+                </div>
+            @endif
         @endif
 
         @if ($movements->isEmpty())
@@ -193,15 +232,33 @@
                     @endif
                 </p>
 
+                @php
+                    $adjustUnits = \App\Support\Features::enabled('business.multi-unit') && $adjustType !== 'opname' ? $product->units : collect();
+                    $selectedUnit = $adjustUnits->firstWhere('id', (int) $adjustUnitId);
+                    $unitLabel = $selectedUnit?->name ?? $product->unit;
+                @endphp
+                @if ($adjustUnits->isNotEmpty())
+                    <div>
+                        <x-input-label for="adjustUnitId" value="Satuan" />
+                        <x-select id="adjustUnitId" wire:model.live="adjustUnitId">
+                            <option value="">{{ $product->unit }} (satuan dasar)</option>
+                            @foreach ($adjustUnits as $unitOption)
+                                <option value="{{ $unitOption->id }}">{{ $unitOption->name }} = {{ Num::quantity((float) $unitOption->factor) }} {{ $product->unit }}</option>
+                            @endforeach
+                        </x-select>
+                        <x-input-error :messages="$errors->get('adjustUnitId')" class="mt-1.5" />
+                    </div>
+                @endif
+
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
                     <div @class(['sm:col-span-2' => $adjustType !== 'stock_in'])>
-                        <x-input-label for="adjustQuantity" :value="$adjustType === 'opname' ? 'Stok fisik ('.$product->unit.')' : 'Jumlah ('.$product->unit.')'" />
+                        <x-input-label for="adjustQuantity" :value="$adjustType === 'opname' ? 'Stok fisik ('.$product->unit.')' : 'Jumlah ('.$unitLabel.')'" />
                         <x-text-input wire:model="adjustQuantity" id="adjustQuantity" inputmode="decimal" class="w-full text-lg font-bold tabular-nums" placeholder="0" />
                         <x-input-error :messages="$errors->get('adjustQuantity')" class="mt-1.5" />
                     </div>
                     @if ($adjustType === 'stock_in')
                         <div>
-                            <x-input-label for="adjustCost" value="Harga beli / unit" />
+                            <x-input-label for="adjustCost" :value="'Harga beli / '.$unitLabel" />
                             <x-text-input wire:model="adjustCost" id="adjustCost" inputmode="numeric" class="w-full tabular-nums" placeholder="Opsional" />
                             <x-input-error :messages="$errors->get('adjustCost')" class="mt-1.5" />
                         </div>
@@ -209,6 +266,33 @@
                 </div>
                 @if ($adjustType === 'stock_in')
                     <p class="text-[11px] text-slate-400 -mt-2">Kalau diisi, HPP produk dihitung ulang dengan rata-rata tertimbang.</p>
+                @endif
+
+                @if ($product->tracksBatches())
+                    @if ($adjustType === 'stock_in')
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                            <div>
+                                <x-input-label for="adjustBatchNumber" value="Nomor batch *" />
+                                <x-text-input wire:model="adjustBatchNumber" id="adjustBatchNumber" class="w-full font-mono" placeholder="Lihat kemasan" />
+                                <x-input-error :messages="$errors->get('adjustBatchNumber')" class="mt-1.5" />
+                            </div>
+                            <div>
+                                <x-input-label for="adjustExpiresAt" value="Tanggal kedaluwarsa" />
+                                <x-text-input wire:model="adjustExpiresAt" id="adjustExpiresAt" type="date" class="w-full" />
+                                <x-input-error :messages="$errors->get('adjustExpiresAt')" class="mt-1.5" />
+                            </div>
+                        </div>
+                    @elseif ($adjustType === 'stock_out' && $this->adjustingBatches->isNotEmpty())
+                        <div>
+                            <x-input-label for="adjustBatchId" value="Ambil dari batch" />
+                            <x-select id="adjustBatchId" wire:model="adjustBatchId">
+                                <option value="">Otomatis (kedaluwarsa paling awal)</option>
+                                @foreach ($this->adjustingBatches as $batch)
+                                    <option value="{{ $batch->id }}">{{ $batch->label() }} · sisa {{ Num::quantity((float) $batch->quantity) }}</option>
+                                @endforeach
+                            </x-select>
+                        </div>
+                    @endif
                 @endif
 
                 <div>

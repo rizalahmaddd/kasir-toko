@@ -108,7 +108,7 @@ it('skips categories and products that already exist when applied again', functi
 
     expect($first['categories_created'])->toBe(count(StorePresets::categories(StoreType::Warung)) - 1)
         ->and($first['products_created'])->toBe(StorePresets::sampleProductCount(StoreType::Warung) - 1)
-        ->and($second)->toBe(['categories_created' => 0, 'products_created' => 0, 'products_skipped' => 0])
+        ->and($second)->toMatchArray(['categories_created' => 0, 'products_created' => 0, 'products_skipped' => 0])
         ->and(inTenant($tenant, fn () => Product::query()->where('name', 'Beras Medium 1kg')->count()))->toBe(1);
 });
 

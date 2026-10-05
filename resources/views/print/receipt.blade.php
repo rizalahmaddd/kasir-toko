@@ -44,12 +44,15 @@
         <div class="item">
             <div>{{ $item->product_name }}</div>
             <div class="row">
-                <span>{{ Num::quantity($item->quantity) }} x {{ number_format($item->price, 0, ',', '.') }}</span>
+                <span>{{ Num::quantity($item->quantity) }}{{ $item->product_unit_id ? ' '.$item->unit : '' }} x {{ number_format($item->price, 0, ',', '.') }}</span>
                 <span>{{ number_format($item->total + $item->discount_amount, 0, ',', '.') }}</span>
             </div>
             @if ($item->discount_amount > 0)
                 <div class="row"><span>&nbsp; Diskon</span><span>-{{ number_format($item->discount_amount, 0, ',', '.') }}</span></div>
             @endif
+            @foreach (\App\Support\ProductAttributes::receiptLines($item->product?->custom_attributes) as $attributeLine)
+                <div class="muted">&nbsp; {{ $attributeLine }}</div>
+            @endforeach
             @if ($item->note)
                 <div class="muted">&nbsp; {{ $item->note }}</div>
             @endif
