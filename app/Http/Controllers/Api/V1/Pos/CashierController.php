@@ -14,13 +14,14 @@ use App\Http\Resources\V1\Pos\QrisResource;
 use App\Http\Resources\V1\Sales\SaleDetailResource;
 use App\Models\Category;
 use App\Models\Customer;
-use App\Models\HeldOrder;
 use App\Models\Product;
 use App\Models\ProductUnit;
 use App\Models\Setting;
 use App\Services\DocumentNumberGenerator;
+use App\Services\Pos\HeldOrderService;
 use App\Services\Pos\SaleService;
 use App\Support\CurrentOutlet;
+use App\Support\Features;
 use App\Support\OpenApi\Attributes\ApiQuery;
 use App\Support\OpenApi\Attributes\ApiResponse;
 use App\Support\OpenApi\Attributes\ApiTag;
@@ -63,6 +64,8 @@ class CashierController extends Controller
             'expiry_warning_days' => ['sometimes', 'integer', 'min:1', 'max:365'],
             'prescription_mode' => ['sometimes', Rule::in(array_keys(PosSettings::PRESCRIPTION_MODES))],
             'allow_controlled_drugs' => ['sometimes', 'boolean'],
+            'service_charge_rate' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:100'],
+            'service_charge_dine_in_only' => ['sometimes', 'boolean'],
         ]);
 
         $settings = [];
@@ -94,7 +97,11 @@ class CashierController extends Controller
             $settings['pos.receipt_footer'] = trim((string) $validated['receipt_footer']);
         }
 
-        foreach (['block_expired_sale', 'allow_controlled_drugs'] as $flag) {
+        if (array_key_exists('service_charge_rate', $validated)) {
+            $settings['pos.service_charge_rate'] = (string) ($validated['service_charge_rate'] ?? '0');
+        }
+
+        foreach (['block_expired_sale', 'allow_controlled_drugs', 'service_charge_dine_in_only'] as $flag) {
             if (array_key_exists($flag, $validated)) {
                 $settings["pos.{$flag}"] = $validated[$flag] ? '1' : '0';
             }
@@ -147,7 +154,12 @@ class CashierController extends Controller
             'prescription_mode' => PosSettings::prescriptionMode(),
             'allow_controlled_drugs' => PosSettings::allowControlledDrugs(),
             'can_verify_prescription' => $user->can('pharmacy.prescription.verify'),
-            'held_orders_count' => HeldOrder::query()->where('user_id', $user->id)->forOutlet($outlets->id())->count(),
+            'held_orders_count' => app(HeldOrderService::class)->query($user)->count(),
+            'service_charge_rate' => PosSettings::serviceChargeConfiguredRate(),
+            'service_charge_dine_in_only' => PosSettings::serviceChargeDineInOnly(),
+            'order_type_enabled' => Features::enabled('business.order-type'),
+            'modifiers_enabled' => Features::enabled('business.modifiers'),
+            'tiered_price_enabled' => Features::enabled('business.tiered-price'),
         ]);
     }
 
@@ -187,7 +199,7 @@ class CashierController extends Controller
 
         $records = Product::query()
             ->withOutletData()
-            ->with(['category', 'units'])
+            ->with(['category', 'units', 'priceTiers', 'modifierGroups.modifiers', 'components.component'])
             ->where('is_active', true)
             ->search($request->query('search'))
             ->when($request->integer('category_id'), fn (Builder $query, int $categoryId) => $query->where('category_id', $categoryId))
@@ -208,7 +220,7 @@ class CashierController extends Controller
     public function lookup(Request $request): ProductResource
     {
         $code = trim($request->validate(['code' => ['required', 'string', 'max:64']])['code']);
-        $query = fn () => Product::query()->withOutletData()->with(['category', 'units'])->where('is_active', true);
+        $query = fn () => Product::query()->withOutletData()->with(['category', 'units', 'priceTiers', 'modifierGroups.modifiers', 'components.component'])->where('is_active', true);
 
         $product = $query()->where('barcode', $code)->first();
 
@@ -304,6 +316,19 @@ class CashierController extends Controller
      * body, dikirim antrean offline) harus sama dengan outlet shift; selain itu 422 `outlet_mismatch`.
      * Outlet yang terkunci batas paket menolak checkout online dengan 423 `outlet_locked`; kirim
      * `offline: true` untuk transaksi dari antrean offline yang sudah terjadi, supaya tetap diterima.
+     *
+     * Rumus dengan service charge: service = `round((subtotal - diskon) x service_rate / 100)` (rate dari
+     * `service_charge_rate`, 0 untuk pesanan selain makan di tempat bila `service_charge_dine_in_only`), pajak =
+     * `round((subtotal - diskon + service) x tax_rate / 100)`, total = subtotal - diskon + service + pajak.
+     * Baris dengan pilihan tambahan: `round((price + jumlah harga modifiers) x quantity) - discount`. Harga grosir:
+     * `price` baris satuan dasar adalah harga tingkat tertinggi dari `price_tiers` yang tercapai oleh total
+     * quantity produk itu di semua baris tanpa `unit_id` (tidak pernah di atas harga biasa).
+     *
+     * Tipe pesanan: kirim `order_type` (`dine_in|take_away|delivery`), `table_label` (makan di tempat), dan
+     * `kitchen_sent` (peta tanda baris => jumlah yang sudah dikirim ke dapur, dari keranjang tertunda) supaya
+     * tiket dapur hanya berisi tambahan baru. Pilihan tambahan: `items.*.modifiers` berisi `{id, name, price}`;
+     * penolakan `modifier_unavailable` (context.modifier_ids), `modifier_required`, dan perubahan harga di
+     * context.modifier_prices. Perubahan harga satuan dasar mengirim `base_price` & `tiers` di context.prices.
      *
      * Penolakan bisnis dikembalikan 422 dengan `reason`: `no_shift`, `forbidden_discount`,
      * `unavailable` (context.product_ids), `price_changed` (context.prices), `insufficient_stock`

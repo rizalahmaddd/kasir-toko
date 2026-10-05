@@ -7,6 +7,7 @@ use App\Enums\StockMovementType;
 use App\Livewire\Concerns\WithCrudActions;
 use App\Livewire\Concerns\WithRealtimeRefresh;
 use App\Models\Category;
+use App\Models\ModifierGroup;
 use App\Models\Outlet;
 use App\Models\Product;
 use App\Models\ProductOutletPrice;
@@ -106,6 +107,21 @@ class Products extends Component
      */
     public array $units = [];
 
+    /**
+     * @var list<array{min_quantity: string, price: string}>
+     */
+    public array $price_tiers = [];
+
+    /**
+     * @var list<int|string>
+     */
+    public array $modifier_group_ids = [];
+
+    /**
+     * @var list<array{component_id: string, quantity: string}>
+     */
+    public array $components = [];
+
     /** @var TemporaryUploadedFile|null */
     public $image = null;
 
@@ -192,6 +208,50 @@ class Products extends Component
         $this->units = array_values($this->units);
     }
 
+    public function addTier(): void
+    {
+        if (count($this->price_tiers) < 10) {
+            $this->price_tiers[] = ['min_quantity' => '', 'price' => ''];
+        }
+    }
+
+    public function removeTier(int $index): void
+    {
+        unset($this->price_tiers[$index]);
+        $this->price_tiers = array_values($this->price_tiers);
+    }
+
+    public function addComponent(): void
+    {
+        if (count($this->components) < 20) {
+            $this->components[] = ['component_id' => '', 'quantity' => ''];
+        }
+    }
+
+    public function removeComponent(int $index): void
+    {
+        unset($this->components[$index]);
+        $this->components = array_values($this->components);
+    }
+
+    /**
+     * @return Collection<int, ModifierGroup>
+     */
+    public function modifierGroupChoices(): Collection
+    {
+        return ModifierGroup::query()->orderBy('name')->get();
+    }
+
+    /**
+     * Bahan racikan: produk berstok yang bukan produk ini.
+     *
+     * @return Collection<int, Product>
+     */
+    public function componentChoices(): Collection
+    {
+        return Product::query()->where('track_stock', true)->when($this->editingId, fn (Builder $query) => $query->whereKeyNot($this->editingId))->orderBy('name')->limit(500)->get(['id', 'name', 'unit']);
+    }
+
     public function updatedDrugClass(string $value): void
     {
         $this->requires_prescription = DrugClass::tryFrom($value)?->requiresPrescriptionByDefault() ?? false;
@@ -225,6 +285,17 @@ class Products extends Component
             'price' => preg_replace('/\D/', '', (string) $unit['price']) ?? '',
             'barcode' => trim((string) $unit['barcode']),
         ])->values()->all();
+        $this->price_tiers = collect($this->price_tiers)->map(fn (array $tier) => [
+            'min_quantity' => str_replace(',', '.', trim((string) $tier['min_quantity'])),
+            'price' => preg_replace('/\D/', '', (string) $tier['price']) ?? '',
+        ])->values()->all();
+        $this->components = collect($this->components)->map(fn (array $row) => [
+            'component_id' => (string) $row['component_id'],
+            'quantity' => str_replace(',', '.', trim((string) $row['quantity'])),
+        ])->values()->all();
+        if ($this->track_stock) {
+            $this->components = [];
+        }
 
         $this->sku = strtoupper(trim($this->sku));
         $this->barcode = trim($this->barcode);
@@ -383,7 +454,7 @@ class Products extends Component
 
     protected function resetForm(): void
     {
-        $this->reset(['category_id', 'sku', 'barcode', 'name', 'cost_price', 'price', 'image', 'currentImageUrl', 'removeImage', 'outletPrices', 'outletMinStocks', 'custom_attributes', 'drug_class', 'requires_prescription', 'track_batch', 'initial_batch_number', 'initial_expires_at', 'units']);
+        $this->reset(['category_id', 'sku', 'barcode', 'name', 'cost_price', 'price', 'image', 'currentImageUrl', 'removeImage', 'outletPrices', 'outletMinStocks', 'custom_attributes', 'drug_class', 'requires_prescription', 'track_batch', 'initial_batch_number', 'initial_expires_at', 'units', 'price_tiers', 'modifier_group_ids', 'components']);
         $this->unit = 'pcs';
         $this->track_stock = true;
         $this->stock = '0';
@@ -419,6 +490,15 @@ class Products extends Component
             'price' => $unit->price === null ? '' : (string) $unit->price,
             'barcode' => (string) $unit->barcode,
             'is_default_sale' => $unit->is_default_sale,
+        ])->all();
+        $this->price_tiers = $record->priceTiers()->get()->map(fn ($tier) => [
+            'min_quantity' => rtrim(rtrim((string) $tier->min_quantity, '0'), '.'),
+            'price' => (string) $tier->price,
+        ])->all();
+        $this->modifier_group_ids = $record->modifierGroups()->pluck('modifier_groups.id')->map(fn ($id) => (string) $id)->all();
+        $this->components = $record->components()->get()->map(fn ($component) => [
+            'component_id' => (string) $component->component_id,
+            'quantity' => rtrim(rtrim((string) $component->quantity, '0'), '.'),
         ])->all();
     }
 

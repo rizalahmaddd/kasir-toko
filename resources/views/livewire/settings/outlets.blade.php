@@ -227,6 +227,20 @@
             </section>
 
             <section class="space-y-3 rounded-xl border border-slate-800 p-3.5">
+                <x-checkbox-card wire:model.live="inheritService" label="Service charge ikut pengaturan toko" description="Matikan untuk memakai tarif service charge khusus outlet ini." />
+                @unless ($inheritService)
+                    <div>
+                        <x-input-label for="cfg-service-rate" value="Service charge (%)" />
+                        <x-text-input wire:model="serviceChargeRate" id="cfg-service-rate" inputmode="decimal" class="w-full font-mono" placeholder="0 = tidak dipungut" />
+                        <x-input-error :messages="$errors->get('serviceChargeRate')" class="mt-1.5" />
+                    </div>
+                    @if (\App\Support\Features::enabled('business.order-type'))
+                        <x-checkbox-card wire:model="serviceChargeDineInOnly" label="Hanya untuk makan di tempat" />
+                    @endif
+                @endunless
+            </section>
+
+            <section class="space-y-3 rounded-xl border border-slate-800 p-3.5">
                 <x-checkbox-card wire:model.live="inheritPayments" label="Metode pembayaran ikut pengaturan toko" description="Matikan untuk memilih metode yang tersedia di kasir outlet ini." />
                 @unless ($inheritPayments)
                     <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">

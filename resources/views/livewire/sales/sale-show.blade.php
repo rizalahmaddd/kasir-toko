@@ -86,6 +86,12 @@
                             <x-feature-link :href="route('shifts.show', $sale->shift)" wire:navigate class="font-mono text-slate-200 hover:text-emerald-400">{{ $sale->shift->number }}</x-feature-link>
                         </dd>
                     </div>
+                    @if ($sale->orderType())
+                        <div>
+                            <dt class="text-[10px] uppercase font-bold text-slate-400">Pesanan</dt>
+                            <dd class="text-slate-200 mt-0.5">{{ $sale->orderType()->label() }}{{ $sale->orderLabel() ? ' · '.$sale->orderLabel() : '' }}</dd>
+                        </div>
+                    @endif
                     <div>
                         <dt class="text-[10px] uppercase font-bold text-slate-400">Catatan</dt>
                         <dd class="text-slate-300 mt-0.5">{{ $sale->note ?: '-' }}</dd>
@@ -112,6 +118,9 @@
                                     <span class="sm:hidden"> · {{ Num::currency($item->price) }}</span>
                                     @if ($item->note) · <em>{{ $item->note }}</em> @endif
                                 </div>
+                                @if ($item->modifierSummary())
+                                    <div class="text-[11px] text-sky-300/90">+ {{ $item->modifierSummary() }}{{ $item->modifiers_total > 0 ? ' ('.Num::currency($item->modifiers_total).'/porsi)' : '' }}</div>
+                                @endif
                                 @if ($item->discount_amount > 0)
                                     <div class="text-[11px] text-emerald-400">Diskon -{{ Num::currency($item->discount_amount) }}</div>
                                 @endif
@@ -134,6 +143,9 @@
                             <dt>Diskon{{ $sale->discount_type === 'percent' ? ' '.Num::quantity($sale->discount_value).'%' : '' }}</dt>
                             <dd class="tabular-nums text-emerald-400">-{{ Num::currency($sale->discount_amount) }}</dd>
                         </div>
+                    @endif
+                    @if ($sale->service_charge_amount > 0)
+                        <div class="flex justify-between text-slate-400"><dt>Service {{ Num::quantity($sale->service_charge_rate) }}%</dt><dd class="tabular-nums text-slate-200">{{ Num::currency($sale->service_charge_amount) }}</dd></div>
                     @endif
                     @if ($sale->tax_amount > 0)
                         <div class="flex justify-between text-slate-400"><dt>Pajak {{ Num::quantity($sale->tax_rate) }}%</dt><dd class="tabular-nums text-slate-200">{{ Num::currency($sale->tax_amount) }}</dd></div>

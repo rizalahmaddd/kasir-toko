@@ -10,6 +10,14 @@
                 <x-icon-button icon="x" label="Tutup" x-on:click="$dispatch('close')" class="-me-2 -mt-1.5" />
             </div>
 
+            <div x-show="editing.hasModifierGroups" x-cloak class="flex items-center gap-3 rounded-xl border border-slate-800 bg-slate-900/60 px-3 py-2.5">
+                <div class="min-w-0 flex-1">
+                    <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Pilihan tambahan</p>
+                    <p class="text-sm text-slate-100 truncate" x-text="editing.modifiers || 'Belum ada pilihan'"></p>
+                </div>
+                <x-secondary-button size="sm" @click="editModifiers()">Ubah Pilihan</x-secondary-button>
+            </div>
+
             <div x-show="editing.units.length" x-cloak>
                 <x-input-label value="Satuan" />
                 <x-segmented class="w-full flex-wrap [&>*]:flex-1">
@@ -59,6 +67,48 @@
                 </x-secondary-button>
                 <x-primary-button>Simpan Perubahan</x-primary-button>
             </div>
+        </form>
+    </template>
+</x-modal>
+
+{{-- Pilihan tambahan (modifier) --}}
+<x-modal name="pos-modifiers" max-width="md">
+    <template x-if="modPick">
+        <form @submit.prevent="confirmModifiers()" class="p-5 sm:p-6 space-y-4">
+            <x-modal-header icon="list-plus" closeable>
+                <x-slot:title><span x-text="modPick.product.name"></span></x-slot:title>
+                Pilih varian pesanan. Harga tambahan dihitung per porsi.
+            </x-modal-header>
+
+            <div class="space-y-4 max-h-[55vh] overflow-y-auto custom-scrollbar -mx-1 px-1">
+                <template x-for="group in modPick.groups" :key="group.id">
+                    <fieldset>
+                        <legend class="flex items-baseline justify-between gap-2 w-full mb-1.5">
+                            <span class="text-sm font-semibold text-slate-100" x-text="group.name"></span>
+                            <span class="text-[11px]" :class="group.min > 0 ? 'text-amber-400 font-semibold' : 'text-slate-400'" x-text="group.rule"></span>
+                        </legend>
+                        <div class="grid grid-cols-2 gap-2">
+                            <template x-for="modifier in group.modifiers" :key="modifier.id">
+                                <button type="button" @click="toggleModifier(group, modifier)" :aria-pressed="isModifierPicked(group, modifier)"
+                                    class="min-h-[48px] rounded-lg border px-3 py-2 text-left transition focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60"
+                                    :class="isModifierPicked(group, modifier) ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300' : 'border-slate-800 bg-slate-900 text-slate-200 hover:border-slate-700'">
+                                    <span class="block text-[13px] font-semibold leading-snug" x-text="modifier.name"></span>
+                                    <span class="block text-[11px] tabular-nums" :class="isModifierPicked(group, modifier) ? 'text-emerald-400' : 'text-slate-400'" x-text="modifier.price > 0 ? `+${rupiah(modifier.price)}` : 'Tanpa biaya'"></span>
+                                </button>
+                            </template>
+                        </div>
+                    </fieldset>
+                </template>
+            </div>
+
+            <p x-show="modPick.error" x-text="modPick.error" class="text-xs text-rose-400"></p>
+
+            <x-modal-actions>
+                <x-secondary-button x-on:click="$dispatch('close')">Batal</x-secondary-button>
+                <x-primary-button>
+                    <span x-text="modPick.lineKey ? 'Simpan Pilihan' : `Tambah ${modPickExtra > 0 ? '(+' + rupiah(modPickExtra) + ')' : ''}`"></span>
+                </x-primary-button>
+            </x-modal-actions>
         </form>
     </template>
 </x-modal>
@@ -197,7 +247,10 @@
             <template x-for="order in heldOrders" :key="order.id">
                 <li class="flex items-center gap-2 px-3 py-2">
                     <button type="button" @click="resumeHeld(order)" class="flex-1 min-w-0 text-left min-h-[48px] rounded-lg px-1 hover:bg-slate-800/50">
-                        <span class="block text-sm font-semibold text-slate-100 truncate" x-text="order.label"></span>
+                        <span class="flex items-center gap-1.5 min-w-0">
+                            <span class="text-sm font-semibold text-slate-100 truncate" x-text="order.label"></span>
+                            <span x-show="order.table" class="shrink-0 px-1.5 rounded bg-sky-500/10 text-sky-400 text-[10px] font-bold">OPEN BILL</span>
+                        </span>
                         <span class="block text-[11px] text-slate-400" x-text="`${order.item_count} baris · ${order.created}`"></span>
                     </button>
                     <span class="text-sm font-bold text-slate-100 tabular-nums" x-text="rupiah(order.total)"></span>

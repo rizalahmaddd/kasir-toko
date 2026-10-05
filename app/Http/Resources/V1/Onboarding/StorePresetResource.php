@@ -20,7 +20,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 class StorePresetResource extends JsonResource
 {
     /**
-     * @return array{key: string, label: string, description: string, icon: string, categories: list<string>, sample_product_count: int, settings: array{tax_enabled: bool, tax_rate: float, tax_label: string, allow_credit: bool, allow_negative_stock: bool, payment_methods: list<string>, quick_cash: list<int>, receipt_footer: string}, disabled_features: list<string>, capabilities: list<array{key: string, label: string, description: string, default_on: bool}>, product_attributes: list<string>, suggested_units: list<string>}
+     * @return array{key: string, label: string, description: string, icon: string, categories: list<string>, sample_product_count: int, settings: array{tax_enabled: bool, tax_rate: float, tax_label: string, allow_credit: bool, allow_negative_stock: bool, payment_methods: list<string>, quick_cash: list<int>, receipt_footer: string}, disabled_features: list<string>, capabilities: list<array{key: string, label: string, description: string, default_on: bool}>, product_attributes: list<string>, suggested_units: list<string>, modifier_groups: list<string>}
      */
     public function toArray(Request $request): array
     {
@@ -41,6 +41,7 @@ class StorePresetResource extends JsonResource
             ])->all(),
             'product_attributes' => array_map(fn (AttributeField $field) => $field->label, StorePresets::productAttributes($this->resource)),
             'suggested_units' => StorePresets::suggestedUnits($this->resource),
+            'modifier_groups' => array_map(fn ($group) => $group->name, StorePresets::for($this->resource)->modifierGroups()),
         ];
     }
 }

@@ -53,6 +53,12 @@ class Outlets extends Component
 
     public string $taxLabel = 'PPN';
 
+    public bool $inheritService = true;
+
+    public string $serviceChargeRate = '0';
+
+    public bool $serviceChargeDineInOnly = true;
+
     public bool $inheritPayments = true;
 
     /** @var list<string> */
@@ -297,6 +303,10 @@ class Outlets extends Component
         $this->taxRate = $sections['tax']['rate'];
         $this->taxLabel = $sections['tax']['label'];
 
+        $this->inheritService = $sections['service']['inherit'];
+        $this->serviceChargeRate = $sections['service']['rate'];
+        $this->serviceChargeDineInOnly = $sections['service']['dine_in_only'];
+
         $this->inheritPayments = $sections['payments']['inherit'];
         $this->paymentMethods = $sections['payments']['methods'];
 
@@ -318,11 +328,13 @@ class Outlets extends Component
 
         $outlet = Outlet::query()->findOrFail($this->configOutletId);
         $this->taxRate = str_replace(',', '.', trim($this->taxRate));
+        $this->serviceChargeRate = str_replace(',', '.', trim($this->serviceChargeRate)) ?: '0';
         $this->qrisPayload = trim($this->qrisPayload);
 
         $this->validate([
             'taxRate' => ['required_if:taxEnabled,true', 'nullable', 'numeric', 'min:0', 'max:100'],
             'taxLabel' => ['required', 'string', 'max:20'],
+            'serviceChargeRate' => ['required', 'numeric', 'min:0', 'max:100'],
             'paymentMethods' => ['array'],
             'paymentMethods.*' => [Rule::enum(PaymentMethod::class)],
             'receiptWidth' => ['required', Rule::in(['58', '80'])],
@@ -342,6 +354,7 @@ class Outlets extends Component
 
         OutletSettings::applySections($outlet->id, [
             'tax' => ['inherit' => $this->inheritTax, 'enabled' => $this->taxEnabled, 'rate' => $this->taxRate ?: '0', 'label' => $this->taxLabel],
+            'service' => ['inherit' => $this->inheritService, 'rate' => $this->serviceChargeRate, 'dine_in_only' => $this->serviceChargeDineInOnly],
             'payments' => ['inherit' => $this->inheritPayments, 'methods' => $this->paymentMethods],
             'receipt' => ['inherit' => $this->inheritReceipt, 'width' => $this->receiptWidth, 'header' => $this->receiptHeader, 'footer' => $this->receiptFooter, 'auto_print' => $this->autoPrint],
             'qris' => ['inherit' => $this->inheritQris, 'payload' => $this->qrisPayload],

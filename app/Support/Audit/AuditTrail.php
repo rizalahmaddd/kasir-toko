@@ -3,6 +3,8 @@
 namespace App\Support\Audit;
 
 use App\Models\Customer;
+use App\Models\Modifier;
+use App\Models\ModifierGroup;
 use App\Models\Setting;
 use App\Models\Tenant;
 use App\Models\User;
@@ -58,6 +60,8 @@ class AuditTrail
      */
     public const SUBJECT_LABELS = [
         Customer::class => 'Pelanggan',
+        ModifierGroup::class => 'Grup Pilihan Tambahan',
+        Modifier::class => 'Pilihan Tambahan',
         Setting::class => 'Pengaturan',
         User::class => 'Pengguna',
         Role::class => 'Peran',

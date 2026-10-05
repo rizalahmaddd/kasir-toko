@@ -48,7 +48,7 @@ class ProductController extends Controller
 
         $records = Product::query()
             ->withOutletData()
-            ->with(['category', 'units'])
+            ->with(['category', 'units', 'priceTiers', 'modifierGroups.modifiers', 'components.component'])
             ->search($request->query('search'))
             ->when($request->query('category_id') === 'none', fn (Builder $query) => $query->whereNull('category_id'))
             ->when(ctype_digit((string) $request->query('category_id')), fn (Builder $query) => $query->where('category_id', (int) $request->query('category_id')))

@@ -93,7 +93,7 @@ class PharmacyPreset extends StorePreset
 
     public function capabilities(): array
     {
-        return ['business.product-attributes', 'business.multi-unit', 'business.batch-expiry', 'business.prescription'];
+        return ['business.product-attributes', 'business.multi-unit', 'business.batch-expiry', 'business.prescription', 'business.components'];
     }
 
     public function productAttributes(): array

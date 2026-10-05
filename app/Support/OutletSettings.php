@@ -20,6 +20,8 @@ class OutletSettings
         'pos.tax_enabled',
         'pos.tax_rate',
         'pos.tax_label',
+        'pos.service_charge_rate',
+        'pos.service_charge_dine_in_only',
         'pos.payment_methods',
         'pos.receipt_width',
         'pos.receipt_header',
@@ -109,6 +111,11 @@ class OutletSettings
                 'rate' => $value('pos.tax_rate'),
                 'label' => $value('pos.tax_label'),
             ],
+            'service' => [
+                'inherit' => ! isset($own['pos.service_charge_rate']) && ! isset($own['pos.service_charge_dine_in_only']),
+                'rate' => $value('pos.service_charge_rate'),
+                'dine_in_only' => $value('pos.service_charge_dine_in_only') === '1',
+            ],
             'payments' => [
                 'inherit' => ! isset($own['pos.payment_methods']),
                 'methods' => array_values(array_filter(is_array($methods) ? $methods : [], fn ($method) => PaymentMethod::tryFrom((string) $method) !== null)),
@@ -142,6 +149,15 @@ class OutletSettings
                 'pos.tax_enabled' => $inherit ? null : (! empty($tax['enabled']) ? '1' : '0'),
                 'pos.tax_rate' => $inherit ? null : (string) ($tax['rate'] ?? '0'),
                 'pos.tax_label' => $inherit ? null : (string) ($tax['label'] ?? 'PPN'),
+            ]);
+        }
+
+        if (isset($sections['service'])) {
+            $service = $sections['service'];
+            $inherit = (bool) ($service['inherit'] ?? false);
+            self::putMany($outletId, [
+                'pos.service_charge_rate' => $inherit ? null : (string) (float) ($service['rate'] ?? '0'),
+                'pos.service_charge_dine_in_only' => $inherit ? null : (! empty($service['dine_in_only']) ? '1' : '0'),
             ]);
         }
 

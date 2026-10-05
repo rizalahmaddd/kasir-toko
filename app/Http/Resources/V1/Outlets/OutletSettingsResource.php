@@ -14,7 +14,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 class OutletSettingsResource extends JsonResource
 {
     /**
-     * @return array{tax: array{inherit: bool, enabled: bool, rate: string, label: string}, payments: array{inherit: bool, methods: list<string>}, receipt: array{inherit: bool, width: string, header: string, footer: string, auto_print: bool}, qris: array{inherit: bool, payload: string}}
+     * @return array{tax: array{inherit: bool, enabled: bool, rate: string, label: string}, service: array{inherit: bool, rate: string, dine_in_only: bool}, payments: array{inherit: bool, methods: list<string>}, receipt: array{inherit: bool, width: string, header: string, footer: string, auto_print: bool}, qris: array{inherit: bool, payload: string}}
      */
     public function toArray(Request $request): array
     {

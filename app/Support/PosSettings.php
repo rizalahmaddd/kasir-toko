@@ -2,6 +2,7 @@
 
 namespace App\Support;
 
+use App\Enums\OrderType;
 use App\Enums\PaymentMethod;
 use App\Models\Setting;
 
@@ -28,6 +29,8 @@ class PosSettings
         'pos.expiry_warning_days' => '30',
         'pos.prescription_mode' => 'strict',
         'pos.allow_controlled_drugs' => '0',
+        'pos.service_charge_rate' => '0',
+        'pos.service_charge_dine_in_only' => '1',
     ];
 
     public const PRESCRIPTION_MODES = [
@@ -133,6 +136,34 @@ class PosSettings
     public static function allowControlledDrugs(): bool
     {
         return self::get('pos.allow_controlled_drugs') === '1';
+    }
+
+    /**
+     * Persen service charge untuk pesanan ini; 0 kalau tidak dipungut. Bila hanya untuk makan di tempat,
+     * pesanan tanpa tipe atau bawa pulang/antar tidak dikenai.
+     */
+    public static function serviceChargeRate(?string $orderType = null): float
+    {
+        $rate = max(0, min(100, (float) self::get('pos.service_charge_rate')));
+
+        if ($rate <= 0 || (self::serviceChargeDineInOnly() && $orderType !== OrderType::DineIn->value)) {
+            return 0.0;
+        }
+
+        return $rate;
+    }
+
+    public static function serviceChargeConfiguredRate(): float
+    {
+        return max(0, min(100, (float) self::get('pos.service_charge_rate')));
+    }
+
+    /**
+     * Tanpa kapabilitas tipe pesanan semua pesanan dianggap sama, jadi batasan "hanya makan di tempat" diabaikan.
+     */
+    public static function serviceChargeDineInOnly(): bool
+    {
+        return self::get('pos.service_charge_dine_in_only') === '1' && Features::enabled('business.order-type');
     }
 
     /**

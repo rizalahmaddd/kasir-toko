@@ -34,6 +34,9 @@
     @if ($sale->customer)
         <div class="row"><span>Pelanggan</span><span>{{ $sale->customer->name }}</span></div>
     @endif
+    @if ($sale->orderType())
+        <div class="row"><span>Pesanan</span><span>{{ $sale->orderType()->shortLabel() }}{{ $sale->orderLabel() ? ' · '.$sale->orderLabel() : '' }}</span></div>
+    @endif
 
     @if ($sale->isVoided())
         <div class="center"><span class="stamp">DIBATALKAN</span></div>
@@ -47,6 +50,9 @@
                 <span>{{ Num::quantity($item->quantity) }}{{ $item->product_unit_id ? ' '.$item->unit : '' }} x {{ number_format($item->price, 0, ',', '.') }}</span>
                 <span>{{ number_format($item->total + $item->discount_amount, 0, ',', '.') }}</span>
             </div>
+            @foreach ($item->modifiers ?? [] as $modifier)
+                <div class="row muted"><span>&nbsp; + {{ $modifier['name'] ?? '' }}</span><span>{{ ($modifier['price'] ?? 0) > 0 ? number_format($modifier['price'], 0, ',', '.') : '' }}</span></div>
+            @endforeach
             @if ($item->discount_amount > 0)
                 <div class="row"><span>&nbsp; Diskon</span><span>-{{ number_format($item->discount_amount, 0, ',', '.') }}</span></div>
             @endif
@@ -66,6 +72,9 @@
             <span>Diskon{{ $sale->discount_type === 'percent' ? ' '.Num::quantity($sale->discount_value).'%' : '' }}</span>
             <span>-{{ number_format($sale->discount_amount, 0, ',', '.') }}</span>
         </div>
+    @endif
+    @if ($sale->service_charge_amount > 0)
+        <div class="row"><span>Service {{ Num::quantity($sale->service_charge_rate) }}%</span><span>{{ number_format($sale->service_charge_amount, 0, ',', '.') }}</span></div>
     @endif
     @if ($sale->tax_amount > 0)
         <div class="row"><span>{{ PosSettings::taxLabel() }} {{ Num::quantity($sale->tax_rate) }}%</span><span>{{ number_format($sale->tax_amount, 0, ',', '.') }}</span></div>

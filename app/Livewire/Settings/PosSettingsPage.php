@@ -52,6 +52,10 @@ class PosSettingsPage extends Component
 
     public bool $allowControlledDrugs = false;
 
+    public string $serviceChargeRate = '0';
+
+    public bool $serviceChargeDineInOnly = true;
+
     public string $qrisText = '';
 
     /** @var TemporaryUploadedFile|null */
@@ -79,6 +83,8 @@ class PosSettingsPage extends Component
         $this->expiryWarningDays = (string) PosSettings::expiryWarningDays();
         $this->prescriptionMode = PosSettings::prescriptionMode();
         $this->allowControlledDrugs = PosSettings::allowControlledDrugs();
+        $this->serviceChargeRate = PosSettings::tenantValue('pos.service_charge_rate');
+        $this->serviceChargeDineInOnly = PosSettings::tenantValue('pos.service_charge_dine_in_only') === '1';
     }
 
     public function updatedQrisImage(): void
@@ -139,6 +145,7 @@ class PosSettingsPage extends Component
         abort_unless(auth()->user()->can('settings.pos.manage'), 403);
 
         $this->taxRate = str_replace(',', '.', trim($this->taxRate));
+        $this->serviceChargeRate = str_replace(',', '.', trim($this->serviceChargeRate)) ?: '0';
         $validated = $this->validate([
             'taxEnabled' => ['boolean'],
             'taxRate' => ['required_if:taxEnabled,true', 'nullable', 'numeric', 'min:0', 'max:100'],
@@ -156,6 +163,8 @@ class PosSettingsPage extends Component
             'expiryWarningDays' => ['required', 'integer', 'min:1', 'max:365'],
             'prescriptionMode' => ['required', Rule::in(array_keys(PosSettings::PRESCRIPTION_MODES))],
             'allowControlledDrugs' => ['boolean'],
+            'serviceChargeRate' => ['required', 'numeric', 'min:0', 'max:100'],
+            'serviceChargeDineInOnly' => ['boolean'],
         ]);
 
         $quickCash = collect(preg_split('/[\s,;]+/', (string) $validated['quickCash']))
@@ -183,6 +192,8 @@ class PosSettingsPage extends Component
             'pos.expiry_warning_days' => (string) $validated['expiryWarningDays'],
             'pos.prescription_mode' => $validated['prescriptionMode'],
             'pos.allow_controlled_drugs' => $validated['allowControlledDrugs'] ? '1' : '0',
+            'pos.service_charge_rate' => (string) (float) $validated['serviceChargeRate'],
+            'pos.service_charge_dine_in_only' => $validated['serviceChargeDineInOnly'] ? '1' : '0',
         ]);
 
         $this->quickCash = $quickCash->implode(', ');

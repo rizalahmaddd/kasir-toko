@@ -12,7 +12,7 @@ class HeldOrder extends Model
     use BelongsToOutlet;
     use BelongsToTenant;
 
-    protected $fillable = ['outlet_id', 'user_id', 'customer_id', 'label', 'cart', 'item_count', 'total'];
+    protected $fillable = ['outlet_id', 'user_id', 'customer_id', 'label', 'cart', 'item_count', 'total', 'order_type', 'table_label'];
 
     /**
      * @return BelongsTo<User, $this>

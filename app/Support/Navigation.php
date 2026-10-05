@@ -44,6 +44,7 @@ class Navigation
                         'children' => [
                             ['label' => 'Riwayat Transaksi', 'icon' => 'receipt', 'route' => 'sales.index', 'active' => 'sales.*', 'feature' => 'pos.sales', 'can' => 'pos.sell', 'mobile' => true, 'mobile_label' => 'Transaksi', 'keywords' => 'nota struk invoice batal void cetak ulang'],
                             ['label' => 'Shift Kasir', 'icon' => 'wallet', 'route' => 'shifts.index', 'active' => 'shifts.*', 'feature' => 'pos.shifts', 'can' => 'pos.sell', 'keywords' => 'buka tutup kasir laci setoran kas masuk keluar'],
+                            ['label' => 'Layar Dapur', 'icon' => 'chef-hat', 'route' => 'kitchen.board', 'feature' => 'business.order-type', 'can' => 'kitchen.view', 'keywords' => 'dapur kitchen tiket pesanan meja open bill masak barista'],
                             ['label' => 'Resep', 'icon' => 'file-heart', 'route' => 'pharmacy.prescriptions', 'active' => 'pharmacy.*', 'feature' => 'business.prescription', 'can' => 'pharmacy.prescription.view', 'keywords' => 'resep dokter apotek obat keras pasien copy resep etiket'],
                             ['label' => 'Piutang (Kasbon)', 'icon' => 'hand-coins', 'route' => 'receivables.index', 'active' => 'receivables.*', 'feature' => 'pos.receivables', 'can' => 'receivables.manage', 'pro' => true, 'keywords' => 'hutang kasbon tagihan pelunasan bon'],
                         ],
@@ -59,6 +60,7 @@ class Navigation
                         'icon' => 'package',
                         'children' => [
                             ['label' => 'Produk', 'icon' => 'package', 'route' => 'master-data.products', 'active' => 'master-data.products*', 'feature' => 'master-data.products', 'can' => 'view-master-data', 'mobile' => true, 'keywords' => 'barang item harga barcode sku'],
+                            ['label' => 'Pilihan Tambahan', 'icon' => 'list-plus', 'route' => 'master-data.modifiers', 'feature' => 'business.modifiers', 'can' => 'view-master-data', 'keywords' => 'modifier varian topping ukuran level gula extra shot add-on'],
                             ['label' => 'Kategori', 'icon' => 'tags', 'route' => 'master-data.categories', 'active' => 'master-data.categories*', 'feature' => 'master-data.categories', 'can' => 'view-master-data', 'keywords' => 'kelompok jenis produk'],
                             ['label' => 'Stok Barang', 'icon' => 'warehouse', 'route' => 'inventory.stock', 'active' => 'inventory.stock', 'feature' => 'inventory.stock', 'can' => 'view-master-data', 'keywords' => 'stok masuk keluar opname gudang persediaan inventory'],
                             ['label' => 'Stok Kedaluwarsa', 'icon' => 'calendar-x-2', 'route' => 'inventory.expiry', 'feature' => 'business.batch-expiry', 'can' => 'view-master-data', 'pro' => true, 'keywords' => 'kedaluwarsa expired ed batch basi rusak'],

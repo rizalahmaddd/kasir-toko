@@ -2,9 +2,11 @@
  * Keranjang layar kasir (resources/views/livewire/pos/cashier.blade.php).
  *
  * Keranjang hidup di browser supaya tombol +/- instan dan isinya tidak hilang saat halaman
- * termuat ulang atau koneksi putus. Rumus total harus sama dengan App\Services\Pos\CartCalculator;
+ * termuat ulang atau koneksi putus. Rumus total ada di cart-math.js (sama dengan CartCalculator di server);
  * server menolak checkout kalau totalnya berbeda.
  */
+
+import { calculate, lineSignature, tierPrice } from './cart-math';
 
 const rupiahFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 });
 const quantityFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 3 });
@@ -30,8 +32,16 @@ function uuid() {
     return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
 }
 
-function emptyCart() {
-    return { uuid: uuid(), items: [], customer: null, discountType: null, discountValue: 0, note: '', prescription: null, prescriptionDraft: null };
+function emptyCart(orderType = null) {
+    return { uuid: uuid(), items: [], customer: null, discountType: null, discountValue: 0, note: '', prescription: null, prescriptionDraft: null, orderType, table: '', kitchenSent: {} };
+}
+
+function modifiersTotal(line) {
+    return (line.modifiers || []).reduce((sum, m) => sum + (Number(m.price) || 0), 0);
+}
+
+function modifierKey(modifiers) {
+    return (modifiers || []).map((m) => Number(m.id)).sort((a, b) => a - b).join('-');
 }
 
 // Jumlah dalam satuan dasar produk; stok selalu dihitung dalam satuan ini.
@@ -54,7 +64,7 @@ function closeModal(name) {
 function posCashier(config) {
     return {
         config,
-        cart: emptyCart(),
+        cart: emptyCart(config.orderType?.enabled ? 'dine_in' : null),
         cartOpen: false,
         online: navigator.onLine,
 
@@ -70,6 +80,8 @@ function posCashier(config) {
         heldLoading: false,
         holdLabel: '',
         holding: false,
+
+        modPick: null,
 
         rx: { query: '', results: [], loading: false, tab: 'saved', draft: { doctor_name: '', patient_name: '', patient_age: '', doctor_sip: '', clinic_name: '' }, error: '' },
 
@@ -121,6 +133,10 @@ function posCashier(config) {
             }
         },
 
+        newCart() {
+            return emptyCart(this.config.orderType?.enabled ? 'dine_in' : null);
+        },
+
         destroy() {
             this.stopCamera();
             this.display.channel?.close();
@@ -140,7 +156,7 @@ function posCashier(config) {
                 price: line.price,
                 discount: this.lineDiscount(line),
                 total: this.lineTotal(line),
-                note: line.note || null,
+                note: [this.modifierNames(line), line.note].filter(Boolean).join(' · ') || null,
             }));
             const base = {
                 customer: this.cart.customer?.name ?? null,
@@ -149,6 +165,7 @@ function posCashier(config) {
                 lines: items.length,
                 subtotal: this.subtotal,
                 discount: this.discountAmount,
+                service: this.serviceAmount,
                 tax: this.taxAmount,
                 taxLabel: this.config.taxRate > 0 ? `${this.config.taxLabel} ${quantity(this.config.taxRate)}%` : null,
                 total: this.total,
@@ -292,17 +309,39 @@ function posCashier(config) {
             try {
                 const saved = JSON.parse(localStorage.getItem(this.storageKey()) || 'null');
                 if (saved && Array.isArray(saved.items)) {
-                    this.cart = { ...emptyCart(), ...saved, uuid: saved.uuid || uuid() };
+                    this.cart = { ...this.newCart(), ...saved, uuid: saved.uuid || uuid() };
                 }
             } catch {
-                this.cart = emptyCart();
+                this.cart = this.newCart();
             }
         },
 
-        // Perhitungan (sama dengan CartCalculator)
+        // Perhitungan (cart-math.js, sama dengan CartCalculator)
+
+        // Harga satuan efektif: satuan jual memakai harganya sendiri, satuan dasar bisa turun ke harga grosir.
+        linePrice(line) {
+            if (line.unit_id || !line.tiers?.length) {
+                return line.price;
+            }
+            const qty = this.cart.items.filter((l) => l.product_id === line.product_id && !l.unit_id).reduce((sum, l) => sum + Number(l.quantity), 0);
+            return tierPrice(line.price, line.tiers, qty);
+        },
+
+        get totals() {
+            const lines = this.cart.items.map((line) => ({ price: this.linePrice(line), modifiers: modifiersTotal(line), quantity: line.quantity, discount: line.discount || 0 }));
+            return calculate(lines, this.cart.discountType, this.cart.discountValue, this.config.taxRate, this.serviceRate);
+        },
+
+        get serviceRate() {
+            const service = this.config.serviceCharge;
+            if (!service || service.rate <= 0) {
+                return 0;
+            }
+            return service.dineInOnly && this.cart.orderType !== 'dine_in' ? 0 : service.rate;
+        },
 
         lineGross(line) {
-            return Math.round(line.price * line.quantity);
+            return Math.round((this.linePrice(line) + modifiersTotal(line)) * line.quantity);
         },
 
         lineDiscount(line) {
@@ -313,27 +352,32 @@ function posCashier(config) {
             return this.lineGross(line) - this.lineDiscount(line);
         },
 
+        lineTiered(line) {
+            return !line.unit_id && this.linePrice(line) < line.price;
+        },
+
+        modifierNames(line) {
+            return (line.modifiers || []).map((m) => m.name).join(', ');
+        },
+
         get subtotal() {
-            return this.cart.items.reduce((sum, line) => sum + this.lineTotal(line), 0);
+            return this.totals.subtotal;
         },
 
         get discountAmount() {
-            const value = Number(this.cart.discountValue) || 0;
-            if (this.cart.discountType === 'percent') {
-                return Math.round((this.subtotal * Math.max(0, Math.min(100, value))) / 100);
-            }
-            if (this.cart.discountType === 'amount') {
-                return Math.max(0, Math.min(Math.round(value), this.subtotal));
-            }
-            return 0;
+            return this.totals.discountAmount;
+        },
+
+        get serviceAmount() {
+            return this.totals.serviceAmount;
         },
 
         get taxAmount() {
-            return Math.round(((this.subtotal - this.discountAmount) * this.config.taxRate) / 100);
+            return this.totals.taxAmount;
         },
 
         get total() {
-            return this.subtotal - this.discountAmount + this.taxAmount;
+            return this.totals.total;
         },
 
         get itemCount() {
@@ -373,11 +417,19 @@ function posCashier(config) {
             return (product.units || []).find((u) => u.id === unitId) ?? null;
         },
 
-        add(product, unitId = undefined) {
+        // Produk dengan grup pilihan tambahan membuka pemilih dulu; add() dipanggil lagi dengan pilihannya.
+        add(product, unitId = undefined, modifiers = null) {
+            const groups = this.config.modifiers ? product.modifier_groups || [] : [];
+            if (groups.length && modifiers === null) {
+                this.openModifierPicker(product, unitId);
+                return;
+            }
+            modifiers = modifiers || [];
             const units = this.config.multiUnit ? product.units || [] : [];
             const unit = unitId !== undefined ? this.unitOf(product, unitId ?? product.unit_id) : (units.find((u) => u.default) ?? this.unitOf(product, product.unit_id));
             const factor = unit ? unit.factor : 1;
-            const line = this.cart.items.find((l) => l.product_id === product.id && (l.unit_id ?? null) === (unit?.id ?? null) && !l.note && !l.discount);
+            const key = modifierKey(modifiers);
+            const line = this.cart.items.find((l) => l.product_id === product.id && (l.unit_id ?? null) === (unit?.id ?? null) && modifierKey(l.modifiers) === key && !l.note && !l.discount);
             const current = line ? Number(line.quantity) : 0;
 
             if (!this.stockAllows(line, current + 1, product, factor)) {
@@ -392,6 +444,7 @@ function posCashier(config) {
             if (line) {
                 line.quantity = current + 1;
                 line.price = unit ? unit.price : product.price;
+                line.tiers = this.config.tieredPrice ? product.tiers || [] : [];
                 line.stock = product.stock;
             } else {
                 this.cart.items.push({
@@ -412,10 +465,87 @@ function posCashier(config) {
                     track: product.track,
                     stock: product.stock,
                     rx: !!product.rx,
+                    tiers: this.config.tieredPrice ? product.tiers || [] : [],
+                    modifiers,
+                    modifier_groups: groups,
                 });
             }
 
             navigator.vibrate?.(12);
+        },
+
+        openModifierPicker(product, unitId = undefined, line = null) {
+            const groups = product.modifier_groups || [];
+            const selected = Object.fromEntries(groups.map((g) => [g.id, []]));
+            if (line) {
+                (line.modifiers || []).forEach((m) => {
+                    const group = groups.find((g) => g.modifiers.some((x) => x.id === m.id));
+                    if (group) {
+                        selected[group.id].push(m.id);
+                    }
+                });
+            } else {
+                groups.filter((g) => g.min >= 1 && g.max === 1 && g.modifiers.length).forEach((g) => (selected[g.id] = [g.modifiers[0].id]));
+            }
+            this.modPick = { product, unitId, lineKey: line?.key ?? null, groups, selected, error: '' };
+            openModal('pos-modifiers');
+        },
+
+        isModifierPicked(group, modifier) {
+            return this.modPick?.selected[group.id]?.includes(modifier.id) ?? false;
+        },
+
+        toggleModifier(group, modifier) {
+            const list = this.modPick.selected[group.id];
+            const index = list.indexOf(modifier.id);
+            if (index >= 0) {
+                list.splice(index, 1);
+            } else if (group.max === 1) {
+                this.modPick.selected[group.id] = [modifier.id];
+            } else if (group.max === null || list.length < group.max) {
+                list.push(modifier.id);
+            } else {
+                this.modPick.error = `${group.name}: ${group.rule.toLowerCase()}.`;
+                return;
+            }
+            this.modPick.error = '';
+        },
+
+        get modPickExtra() {
+            if (!this.modPick) {
+                return 0;
+            }
+            return this.modPick.groups.reduce((sum, g) => sum + g.modifiers.filter((m) => this.modPick.selected[g.id].includes(m.id)).reduce((s, m) => s + m.price, 0), 0);
+        },
+
+        confirmModifiers() {
+            const pick = this.modPick;
+            for (const group of pick.groups) {
+                const count = pick.selected[group.id].length;
+                if (count < group.min || (group.max !== null && count > group.max)) {
+                    pick.error = `Pilih ${group.name} (${group.rule.toLowerCase()}).`;
+                    return;
+                }
+            }
+            const modifiers = pick.groups.flatMap((g) => g.modifiers.filter((m) => pick.selected[g.id].includes(m.id)).map((m) => ({ id: m.id, name: m.name, price: m.price, group: g.name })));
+            closeModal('pos-modifiers');
+            if (pick.lineKey) {
+                const line = this.cart.items.find((l) => l.key === pick.lineKey);
+                if (line) {
+                    line.modifiers = modifiers;
+                }
+            } else {
+                this.add(pick.product, pick.unitId, modifiers);
+            }
+            this.modPick = null;
+        },
+
+        editModifiers() {
+            const line = this.cart.items.find((l) => l.key === this.editing?.key);
+            closeModal('pos-line');
+            if (line) {
+                this.openModifierPicker({ id: line.product_id, name: line.name, price: line.price, modifier_groups: line.modifier_groups || [] }, line.unit_id ?? undefined, line);
+            }
         },
 
         // Ganti satuan baris: harga & faktor ikut satuan baru, stok dicek ulang dalam satuan dasar.
@@ -452,7 +582,7 @@ function posCashier(config) {
         },
 
         clearCart() {
-            this.cart = emptyCart();
+            this.cart = this.newCart();
             closeModal('pos-clear');
             this.cartOpen = false;
         },
@@ -467,6 +597,8 @@ function posCashier(config) {
                 base_unit: line.base_unit || line.unit,
                 base_price: line.base_price ?? line.price,
                 price: line.price,
+                modifiers: this.modifierNames(line),
+                hasModifierGroups: this.config.modifiers && (line.modifier_groups || []).length > 0,
                 quantity: String(line.quantity).replace('.', ','),
                 discount: line.discount ? String(line.discount) : '',
                 note: line.note || '',
@@ -498,7 +630,7 @@ function posCashier(config) {
                 this.editing.error = 'Akun Anda tidak punya izin memberi diskon.';
                 return;
             }
-            if (discount > Math.round((unit ? unit.price : this.editing.base_price) * qty)) {
+            if (discount > Math.round(((unit ? unit.price : this.editing.base_price) + modifiersTotal(line)) * qty)) {
                 this.editing.error = 'Diskon tidak boleh melebihi harga barang.';
                 return;
             }
@@ -578,6 +710,8 @@ function posCashier(config) {
                     return false;
                 }
                 line.units = this.config.multiUnit ? product.units || [] : [];
+                line.tiers = this.config.tieredPrice ? product.tiers || [] : [];
+                line.modifier_groups = this.config.modifiers ? product.modifier_groups || [] : [];
                 line.base_unit = product.unit;
                 line.base_price = product.price;
                 let unit = line.unit_id ? this.unitOf({ units: line.units }, line.unit_id) : null;
@@ -842,7 +976,7 @@ function posCashier(config) {
                 notify('Keranjang masih kosong.', 'error');
                 return;
             }
-            this.holdLabel = this.cart.customer?.name || '';
+            this.holdLabel = this.cart.table ? `Meja ${this.cart.table}` : this.cart.customer?.name || '';
             openModal('pos-hold');
         },
 
@@ -854,10 +988,13 @@ function posCashier(config) {
                     notify(result.message, 'error');
                     return false;
                 }
-                this.cart = emptyCart();
+                this.cart = this.newCart();
                 this.cartOpen = false;
                 closeModal('pos-hold');
-                notify('Transaksi ditunda. Buka lagi dari tombol Tertunda.');
+                notify(result.merged ? `Pesanan digabung ke open bill ${result.label}.` : 'Transaksi ditunda. Buka lagi dari tombol Tertunda.');
+                if (result.ticket_url) {
+                    this.printKitchenTicket(result.ticket_url);
+                }
                 this.$wire.$refresh();
                 return true;
             } finally {
@@ -886,7 +1023,7 @@ function posCashier(config) {
                 this.$wire.$refresh();
                 return;
             }
-            this.cart = { ...emptyCart(), ...cart, uuid: uuid() };
+            this.cart = { ...this.newCart(), ...cart, uuid: uuid() };
             delete this.cart.total;
             this.$wire.$refresh();
             await this.syncCart(true);
@@ -1062,7 +1199,18 @@ function posCashier(config) {
             const payload = {
                 client_uuid: this.cart.uuid,
                 customer_id: this.cart.customer?.id ?? null,
-                items: this.cart.items.map((l) => ({ product_id: l.product_id, unit_id: l.unit_id ?? null, quantity: l.quantity, price: l.price, discount: l.discount || 0, note: l.note || null })),
+                items: this.cart.items.map((l) => ({
+                    product_id: l.product_id,
+                    unit_id: l.unit_id ?? null,
+                    quantity: l.quantity,
+                    price: this.linePrice(l),
+                    discount: l.discount || 0,
+                    note: l.note || null,
+                    modifiers: (l.modifiers || []).map((m) => ({ id: m.id, name: m.name, price: m.price })),
+                })),
+                order_type: this.config.orderType?.enabled ? this.cart.orderType : null,
+                table_label: this.config.orderType?.enabled && this.cart.orderType === 'dine_in' ? this.cart.table || null : null,
+                kitchen_sent: this.cart.kitchenSent || {},
                 prescription_id: this.cart.prescription?.id ?? null,
                 prescription: !this.cart.prescription && this.cart.prescriptionDraft ? this.cart.prescriptionDraft : null,
                 discount_type: this.cart.discountType,
@@ -1105,12 +1253,13 @@ function posCashier(config) {
             if (response.ok && data?.ok) {
                 this.pay.result = data.sale;
                 notify(`Transaksi ${data.sale.number} tersimpan.`);
-                this.cart = emptyCart();
+                this.cart = this.newCart();
                 this.cartOpen = false;
                 this.$wire.$refresh();
                 if (this.config.autoPrint && !window.matchMedia('(pointer: coarse)').matches) {
                     this.printReceipt();
                 }
+                (data.sale.kitchen_ticket_urls || []).forEach((url) => this.printKitchenTicket(url));
                 return;
             }
 
@@ -1143,11 +1292,22 @@ function posCashier(config) {
         applyRejection(reason, context) {
             if (reason === 'price_changed') {
                 Object.entries(context.prices || {}).forEach(([id, info]) => {
-                    this.cart.items.filter((l) => l.product_id === Number(id) && !l.unit_id).forEach((l) => (l.price = info.price));
+                    this.cart.items.filter((l) => l.product_id === Number(id) && !l.unit_id).forEach((l) => {
+                        l.price = info.base_price ?? info.price;
+                        l.tiers = info.tiers ?? l.tiers;
+                    });
+                });
+                Object.entries(context.modifier_prices || {}).forEach(([id, info]) => {
+                    this.cart.items.forEach((l) => (l.modifiers || []).filter((m) => m.id === Number(id)).forEach((m) => (m.price = info.price)));
                 });
                 Object.entries(context.unit_prices || {}).forEach(([id, info]) => {
                     this.cart.items.filter((l) => l.unit_id === Number(id)).forEach((l) => (l.price = info.price));
                 });
+                this.pay.lines = [];
+                this.pay.amount = '';
+            } else if (reason === 'modifier_unavailable') {
+                const ids = (context.modifier_ids || []).map(Number);
+                this.cart.items.forEach((l) => (l.modifiers = (l.modifiers || []).filter((m) => !ids.includes(m.id))));
                 this.pay.lines = [];
                 this.pay.amount = '';
             } else if (reason === 'unit_unavailable') {
@@ -1184,16 +1344,29 @@ function posCashier(config) {
         },
 
         printReceipt() {
-            const url = `${this.pay.result.receipt_url}?print=1`;
+            this.printUrl(this.pay.result.receipt_url, 'pos-print-frame');
+        },
+
+        // Tiket dapur dicetak otomatis hanya bila cetak otomatis aktif; selain itu cukup diberi tahu.
+        printKitchenTicket(url) {
+            if (this.config.autoPrint && !window.matchMedia('(pointer: coarse)').matches) {
+                setTimeout(() => this.printUrl(url, 'pos-kitchen-frame'), 600);
+            } else {
+                notify('Tiket dapur terkirim ke Layar Dapur.');
+            }
+        },
+
+        printUrl(baseUrl, frameId) {
+            const url = `${baseUrl}?print=1`;
             if (window.matchMedia('(pointer: coarse)').matches) {
                 window.open(url, '_blank');
                 return;
             }
-            document.getElementById('pos-print-frame')?.remove();
+            document.getElementById(frameId)?.remove();
             const frame = document.createElement('iframe');
-            frame.id = 'pos-print-frame';
+            frame.id = frameId;
             frame.style.cssText = 'position:fixed;width:0;height:0;border:0;right:0;bottom:0;';
-            frame.src = `${this.pay.result.receipt_url}?embed=1`;
+            frame.src = `${baseUrl}?embed=1`;
             frame.onload = () => {
                 try {
                     frame.contentWindow.focus();

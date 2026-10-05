@@ -3,6 +3,7 @@
 namespace App\Services\Pos;
 
 use App\Enums\CashMovementType;
+use App\Enums\OrderType;
 use App\Enums\PaymentMethod;
 use App\Enums\SaleStatus;
 use App\Enums\StockMovementType;
@@ -11,20 +12,26 @@ use App\Events\SaleVoided;
 use App\Models\CashMovement;
 use App\Models\CashShift;
 use App\Models\Customer;
+use App\Models\Modifier;
 use App\Models\Outlet;
 use App\Models\Product;
 use App\Models\ProductBatch;
+use App\Models\ProductComponent;
 use App\Models\ProductOutletPrice;
+use App\Models\ProductPriceTier;
 use App\Models\ProductUnit;
 use App\Models\Sale;
+use App\Models\SaleItemComponent;
 use App\Models\SalePayment;
 use App\Models\User;
 use App\Services\DocumentNumberGenerator;
 use App\Support\CurrentOutlet;
+use App\Support\Features;
 use App\Support\NumberFormatter;
 use App\Support\PosSettings;
 use App\Support\TenantRule;
 use Illuminate\Database\UniqueConstraintViolationException;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Validator;
@@ -37,6 +44,8 @@ class SaleService
         private DocumentNumberGenerator $numbers,
         private StockService $stock,
         private PrescriptionService $prescriptions,
+        private ModifierService $modifiers,
+        private KitchenTicketService $kitchen,
     ) {}
 
     /**
@@ -108,15 +117,37 @@ class SaleService
         $shiftId = $shift->id;
         $outletId = (int) $shift->outlet_id;
         $outlet = Outlet::query()->findOrFail($outletId);
-        $productIds = collect($data['items'])->pluck('product_id')->unique()->sort()->values();
-        $products = Product::query()->whereIn('id', $productIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
-        $stocks = $this->stock->lockStocks($products->keys(), $outletId);
-        $prices = ProductOutletPrice::query()->where('outlet_id', $outletId)->whereIn('product_id', $productIds)->pluck('price', 'product_id');
-        $units = ProductUnit::withTrashed()->whereIn('id', collect($data['items'])->pluck('unit_id')->filter()->unique())->get()->keyBy('id');
         $offline = (bool) ($data['offline'] ?? false);
+        $productIds = collect($data['items'])->pluck('product_id')->map(fn ($id) => (int) $id)->unique()->sort()->values();
+        $components = Features::enabled('business.components')
+            ? ProductComponent::query()->whereIn('product_id', $productIds)->get()->groupBy('product_id')
+            : new Collection;
+        $modifiers = Features::enabled('business.modifiers') ? $this->modifiers->load($data['items']) : new Collection;
+        $ingredientIds = $components->flatten(1)->pluck('component_id')
+            ->merge($modifiers->filter(fn (Modifier $modifier) => $modifier->usesIngredient())->pluck('product_id'))
+            ->map(fn ($id) => (int) $id);
+
+        // Bahan racikan & modifier ikut dikunci dalam satu urutan id supaya dua checkout tidak saling menunggu.
+        $lockIds = $productIds->merge($ingredientIds)->unique()->sort()->values();
+        $locked = Product::withTrashed()->whereIn('id', $lockIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        $products = $locked->reject(fn (Product $product) => $product->trashed() || ! $productIds->contains($product->id));
+        $stocks = $this->stock->lockStocks($lockIds, $outletId);
+        $prices = ProductOutletPrice::query()->where('outlet_id', $outletId)->whereIn('product_id', $productIds)->pluck('price', 'product_id');
+        $tiers = Features::enabled('business.tiered-price')
+            ? ProductPriceTier::query()->whereIn('product_id', $productIds)->orderBy('min_quantity')->get()->groupBy('product_id')
+                ->map(fn ($rows) => $rows->map(fn (ProductPriceTier $tier) => ['min' => (float) $tier->min_quantity, 'price' => (int) $tier->price])->values()->all())
+            : new Collection;
+        $units = ProductUnit::withTrashed()->whereIn('id', collect($data['items'])->pluck('unit_id')->filter()->unique())->get()->keyBy('id');
         $basePriceOf = fn (Product $product): int => (int) ($prices[$product->id] ?? $product->price);
         $unitOf = fn (array $item): ?ProductUnit => isset($item['unit_id']) ? $units->get($item['unit_id']) : null;
-        $priceOf = fn (Product $product, ?ProductUnit $unit = null): int => $unit ? $unit->priceFrom($basePriceOf($product)) : $basePriceOf($product);
+        $tierQuantities = collect($data['items'])->filter(fn (array $item) => ! isset($item['unit_id']))->groupBy('product_id')->map(fn ($rows) => (float) $rows->sum('quantity'));
+        $priceOf = function (Product $product, ?ProductUnit $unit = null) use ($basePriceOf, $tiers, $tierQuantities): int {
+            if ($unit) {
+                return $unit->priceFrom($basePriceOf($product));
+            }
+
+            return CartCalculator::tierPrice($basePriceOf($product), $tiers->get($product->id, []), (float) ($tierQuantities[$product->id] ?? 0));
+        };
         $factorOf = fn (?ProductUnit $unit): float => $unit ? (float) $unit->factor : 1.0;
 
         $priceChanges = [];
@@ -144,7 +175,7 @@ class SaleService
                 if ($unit) {
                     $unitPriceChanges[$unit->id] = ['price' => $priceOf($product, $unit), 'name' => "{$product->name} ({$unit->name})", 'product_id' => $product->id];
                 } else {
-                    $priceChanges[$product->id] = ['price' => $priceOf($product), 'name' => $product->name];
+                    $priceChanges[$product->id] = ['price' => $priceOf($product), 'base_price' => $basePriceOf($product), 'tiers' => $tiers->get($product->id, []), 'name' => $product->name];
                 }
             }
         }
@@ -163,18 +194,31 @@ class SaleService
             throw new PosException("Harga {$names} sudah berubah. Keranjang diperbarui dengan harga terbaru, periksa lalu bayar lagi.", 'price_changed', ['prices' => $priceChanges, 'unit_prices' => $unitPriceChanges]);
         }
 
+        $modifierLines = Features::enabled('business.modifiers') || collect($data['items'])->contains(fn (array $item) => ! empty($item['modifiers']))
+            ? $this->modifiers->resolve($data['items'], $products, $modifiers, $offline)
+            : ['lines' => [], 'flags' => []];
+
         $baseQuantities = collect($data['items'])->map(fn (array $item) => round((float) $item['quantity'] * $factorOf($unitOf($item)), 3))->all();
         $prescription = $this->prescriptions->resolveForSale($cashier, $outletId, $products, $data, $baseQuantities);
 
+        // Kebutuhan stok per produk dalam satuan dasar: barang yang dijual (racikan tanpa stok diganti bahannya) plus bahan modifier.
+        $demands = [];
+        foreach ($data['items'] as $index => $item) {
+            $product = $products->get($item['product_id']);
+
+            foreach ($this->stockDemands($product, $baseQuantities[$index], (float) $item['quantity'], $components, $modifierLines['lines'][$index]['ingredients'] ?? []) as $demand) {
+                $demands[$index][] = $demand;
+            }
+        }
+
         if (! PosSettings::allowNegativeStock()) {
-            $needed = collect($data['items'])->keys()->groupBy(fn (int $index) => $data['items'][$index]['product_id'])->map(fn ($indexes) => $indexes->sum(fn (int $index) => $baseQuantities[$index]));
+            $needed = collect($demands)->flatten(1)->groupBy('product_id')->map(fn ($rows) => round((float) $rows->sum('quantity'), 3));
 
             foreach ($needed as $productId => $quantity) {
-                $product = $products->get($productId);
-
+                $product = $locked->get($productId);
                 $available = (float) ($stocks->get($productId)?->stock ?? 0);
 
-                if ($product->track_stock && round($available - $quantity, 3) < 0) {
+                if ($product && $product->track_stock && round($available - $quantity, 3) < 0) {
                     $left = NumberFormatter::quantity(max(0, $available));
 
                     throw new PosException("Stok {$product->name} tidak cukup (tersisa {$left} {$product->unit}).", 'insufficient_stock', ['stock' => [$product->id => $available]]);
@@ -182,14 +226,18 @@ class SaleService
             }
         }
 
+        $orderType = Features::enabled('business.order-type') ? OrderType::tryFrom((string) ($data['order_type'] ?? ''))?->value : null;
+        $tableLabel = $orderType !== null && filled($data['table_label'] ?? null) ? mb_substr(trim((string) $data['table_label']), 0, 30) : null;
         $taxRate = PosSettings::taxRate();
-        $lines = collect($data['items'])->map(fn (array $item) => [
+        $serviceRate = PosSettings::serviceChargeRate($orderType);
+        $lines = collect($data['items'])->map(fn (array $item, int $index) => [
             'price' => $priceOf($products->get($item['product_id']), $unitOf($item)),
+            'modifiers' => $modifierLines['lines'][$index]['total'] ?? 0,
             'quantity' => (float) $item['quantity'],
             'discount' => (int) ($item['discount'] ?? 0),
         ])->all();
 
-        $totals = CartCalculator::calculate($lines, $data['discount_type'] ?? null, (float) ($data['discount_value'] ?? 0), $taxRate);
+        $totals = CartCalculator::calculate($lines, $data['discount_type'] ?? null, (float) ($data['discount_value'] ?? 0), $taxRate, $serviceRate);
 
         if (isset($data['expected_total']) && (int) $data['expected_total'] !== $totals['total']) {
             throw new PosException('Total di layar berbeda dengan perhitungan sistem ('.NumberFormatter::currency($totals['total']).'). Muat ulang halaman kasir lalu coba lagi.', 'total_mismatch');
@@ -222,6 +270,8 @@ class SaleService
             'discount_amount' => $totals['discount_amount'],
             'tax_rate' => $taxRate,
             'tax_amount' => $totals['tax_amount'],
+            'service_charge_rate' => $serviceRate,
+            'service_charge_amount' => $totals['service_charge_amount'],
             'total' => $totals['total'],
             'paid_amount' => $payments['paid'],
             'cash_received' => $payments['cash_received'],
@@ -230,14 +280,18 @@ class SaleService
             'note' => $data['note'] ?? null,
             'sold_at' => $now,
             'prescription_id' => $prescription['prescription']?->id,
+            'order_type' => $orderType,
+            'table_label' => $tableLabel,
+            'queue_number' => $orderType !== null ? $this->nextQueueNumber($outletId) : null,
         ]);
 
-        $flags = $prescription['flags'];
+        $flags = [...$prescription['flags'], ...$modifierLines['flags']];
 
         if ($offline && ! $outlet->isOperational()) {
             $flags[] = 'outlet_locked_sync';
         }
         $allowExpired = $offline || ! PosSettings::blockExpiredSale();
+        $kitchenItems = [];
 
         foreach ($data['items'] as $index => $item) {
             $product = $products->get($item['product_id']);
@@ -245,6 +299,7 @@ class SaleService
             $line = $totals['lines'][$index];
             $quantity = (float) $item['quantity'];
             $baseQuantity = $baseQuantities[$index];
+            $modifierLine = $modifierLines['lines'][$index] ?? ['total' => 0, 'snapshot' => []];
 
             $saleItem = $sale->items()->create([
                 'product_id' => $product->id,
@@ -261,16 +316,30 @@ class SaleService
                 'unit_factor' => $factorOf($unit),
                 'base_quantity' => $baseQuantity,
                 'prescription_item_id' => $prescription['items'][$product->id] ?? null,
+                'modifiers' => $modifierLine['snapshot'] !== [] ? $modifierLine['snapshot'] : null,
+                'modifiers_total' => $modifierLine['total'],
             ]);
 
-            if ($product->track_stock) {
-                $movement = $this->stock->move($product, StockMovementType::Sale, -$baseQuantity, $cashier, $sale, $sale->number, null, $outletId, [
+            $kitchenItems[] = [...$item, 'name' => $product->name, 'unit' => $saleItem->unit, 'modifiers' => $modifierLine['snapshot']];
+
+            foreach ($demands[$index] ?? [] as $demand) {
+                $target = $locked->get($demand['product_id']);
+
+                if (! $target || ! $target->track_stock) {
+                    continue;
+                }
+
+                $movement = $this->stock->move($target, StockMovementType::Sale, -$demand['quantity'], $cashier, $sale, $sale->number, null, $outletId, [
                     'allow_expired' => $allowExpired,
-                    'batch_id' => isset($item['batch_id']) ? (int) $item['batch_id'] : null,
+                    'batch_id' => $demand['source'] === null && isset($item['batch_id']) ? (int) $item['batch_id'] : null,
                 ]);
 
-                foreach ($movement->batchLines as $batchLine) {
-                    $saleItem->batches()->create(['product_batch_id' => $batchLine->product_batch_id, 'quantity' => abs((float) $batchLine->quantity)]);
+                if ($demand['source'] === null) {
+                    foreach ($movement->batchLines as $batchLine) {
+                        $saleItem->batches()->create(['product_batch_id' => $batchLine->product_batch_id, 'quantity' => abs((float) $batchLine->quantity)]);
+                    }
+                } else {
+                    $saleItem->components()->create(['product_id' => $target->id, 'stock_movement_id' => $movement->id, 'quantity' => $demand['quantity'], 'source' => $demand['source']]);
                 }
 
                 if ($offline && $movement->batchLines->isNotEmpty() && ProductBatch::query()->whereIn('id', $movement->batchLines->pluck('product_batch_id'))->whereDate('expires_at', '<', today())->exists()) {
@@ -281,6 +350,10 @@ class SaleService
 
         if ($prescription['prescription']) {
             $this->prescriptions->dispense($prescription['prescription'], $sale);
+        }
+
+        if ($orderType !== null) {
+            $this->kitchen->send($kitchenItems, (array) ($data['kitchen_sent'] ?? []), KitchenTicketService::label($tableLabel, $sale->orderLabel()), $orderType, $cashier, $sale, $outletId);
         }
 
         if ($flags !== []) {
@@ -306,6 +379,43 @@ class SaleService
         }
 
         return $sale;
+    }
+
+    /**
+     * Potongan stok satu baris dalam satuan dasar. Produk racikan yang stoknya tidak dilacak memotong bahannya;
+     * source null berarti barang itu sendiri (dicatat per batch di sale_item_batches).
+     *
+     * @param  Collection<int, Collection<int, ProductComponent>>  $components
+     * @param  list<array{product_id: int, quantity: float}>  $ingredients
+     * @return list<array{product_id: int, quantity: float, source: ?string}>
+     */
+    private function stockDemands(Product $product, float $baseQuantity, float $quantity, Collection $components, array $ingredients): array
+    {
+        $demands = [];
+
+        if ($product->track_stock) {
+            $demands[] = ['product_id' => $product->id, 'quantity' => $baseQuantity, 'source' => null];
+        } else {
+            foreach ($components->get($product->id, []) as $component) {
+                $demands[] = ['product_id' => (int) $component->component_id, 'quantity' => round((float) $component->quantity * $baseQuantity, 3), 'source' => SaleItemComponent::SOURCE_RECIPE];
+            }
+        }
+
+        foreach ($ingredients as $ingredient) {
+            $demands[] = ['product_id' => $ingredient['product_id'], 'quantity' => round($ingredient['quantity'] * $quantity, 3), 'source' => SaleItemComponent::SOURCE_MODIFIER];
+        }
+
+        return array_values(array_filter($demands, fn (array $demand) => $demand['quantity'] > 0));
+    }
+
+    /**
+     * Nomor antrean harian per outlet. Baris outlet dikunci supaya dua kasir tidak mendapat nomor yang sama.
+     */
+    private function nextQueueNumber(int $outletId): int
+    {
+        Outlet::query()->whereKey($outletId)->lockForUpdate()->first();
+
+        return (int) Sale::query()->where('outlet_id', $outletId)->whereDate('sold_at', today())->max('queue_number') + 1;
     }
 
     /**
@@ -383,6 +493,14 @@ class SaleService
             'items.*.note' => ['nullable', 'string', 'max:150'],
             'items.*.unit_id' => ['nullable', 'integer'],
             'items.*.batch_id' => ['nullable', 'integer'],
+            'items.*.modifiers' => ['nullable', 'array', 'max:20'],
+            'items.*.modifiers.*.id' => ['required', 'integer'],
+            'items.*.modifiers.*.price' => ['required', 'integer', 'min:0', 'max:999999999'],
+            'items.*.modifiers.*.name' => ['nullable', 'string', 'max:60'],
+            'order_type' => ['nullable', Rule::enum(OrderType::class)],
+            'table_label' => ['nullable', 'string', 'max:30'],
+            'kitchen_sent' => ['nullable', 'array', 'max:300'],
+            'kitchen_sent.*' => ['numeric', 'min:0'],
             'prescription_id' => ['nullable', 'integer'],
             'prescription' => ['nullable', 'array'],
             'prescription.doctor_name' => ['required_with:prescription', 'string', 'max:100'],
@@ -470,15 +588,26 @@ class SaleService
                 $this->lockOpenShift($refundShift->id);
             }
 
-            $productIds = $locked->items()->whereNotNull('product_id')->pluck('product_id');
+            $items = $locked->items()->with(['batches', 'components.movement.batchLines'])->get();
+            $productIds = $items->pluck('product_id')->filter()->merge($items->flatMap->components->pluck('product_id'))->unique();
             $products = Product::withTrashed()->whereIn('id', $productIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
 
-            foreach ($locked->items()->with('batches')->get() as $item) {
+            foreach ($items as $item) {
                 $product = $products->get($item->product_id);
 
-                if ($product && $product->track_stock) {
+                // Racikan memotong bahannya, bukan dirinya sendiri; yang dikembalikan bahannya di bawah.
+                if ($product && $product->track_stock && $item->components->where('source', SaleItemComponent::SOURCE_RECIPE)->isEmpty()) {
                     $restore = $item->batches->mapWithKeys(fn ($line) => [$line->product_batch_id => (float) $line->quantity])->all();
                     $this->stock->move($product, StockMovementType::SaleVoid, $item->baseQuantity(), $user, $locked, "Batal {$locked->number}", null, (int) $locked->outlet_id, ['restore' => $restore]);
+                }
+
+                foreach ($item->components as $component) {
+                    $target = $products->get($component->product_id);
+
+                    if ($target && $target->track_stock) {
+                        $restore = $component->movement?->batchLines->mapWithKeys(fn ($line) => [$line->product_batch_id => abs((float) $line->quantity)])->all() ?? [];
+                        $this->stock->move($target, StockMovementType::SaleVoid, (float) $component->quantity, $user, $locked, "Batal {$locked->number}", null, (int) $locked->outlet_id, ['restore' => $restore]);
+                    }
                 }
             }
 

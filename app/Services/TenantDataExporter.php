@@ -6,11 +6,14 @@ use App\Models\CashMovement;
 use App\Models\CashShift;
 use App\Models\Category;
 use App\Models\Customer;
+use App\Models\Modifier;
 use App\Models\Outlet;
 use App\Models\Prescription;
 use App\Models\Product;
 use App\Models\ProductBatch;
+use App\Models\ProductComponent;
 use App\Models\ProductOutletPrice;
+use App\Models\ProductPriceTier;
 use App\Models\ProductStock;
 use App\Models\ProductUnit;
 use App\Models\Sale;
@@ -115,11 +118,11 @@ class TenantDataExporter
             ],
             'transaksi' => [
                 'label' => 'Transaksi',
-                'headers' => ['ID', 'Nomor', 'Waktu', 'Status', 'Shift ID', 'Kasir', 'Pelanggan ID', 'Pelanggan', 'Subtotal', 'Diskon', 'Pajak (%)', 'Pajak', 'Total', 'Dibayar', 'Tunai Diterima', 'Kembalian', 'Sisa Tagihan', 'Catatan', 'Dibatalkan', 'Alasan Batal', 'Outlet'],
+                'headers' => ['ID', 'Nomor', 'Waktu', 'Status', 'Shift ID', 'Kasir', 'Pelanggan ID', 'Pelanggan', 'Subtotal', 'Diskon', 'Pajak (%)', 'Pajak', 'Service', 'Tipe Pesanan', 'Meja', 'Total', 'Dibayar', 'Tunai Diterima', 'Kembalian', 'Sisa Tagihan', 'Catatan', 'Dibatalkan', 'Alasan Batal', 'Outlet'],
                 'count' => fn () => Sale::query()->count(),
                 'rows' => fn () => Sale::query()->with(['cashier', 'outlet', 'customer' => fn ($q) => $q->withTrashed()])->orderBy('id')->lazy()->map(fn (Sale $s) => [
                     $s->id, $s->number, $s->sold_at, $s->status, $s->cash_shift_id, $s->cashier?->name, $s->customer_id, $s->customer?->name,
-                    $s->subtotal, $s->discount_amount, $s->tax_rate, $s->tax_amount, $s->total, $s->paid_amount, $s->cash_received,
+                    $s->subtotal, $s->discount_amount, $s->tax_rate, $s->tax_amount, $s->service_charge_amount, $s->order_type, $s->table_label, $s->total, $s->paid_amount, $s->cash_received,
                     $s->change_amount, $s->due_amount, $s->note, $s->voided_at, $s->void_reason, $s->outlet?->name,
                 ]),
             ],
@@ -201,6 +204,24 @@ class TenantDataExporter
                 'headers' => ['ID', 'Produk ID', 'Produk', 'Outlet', 'No. Batch', 'Kedaluwarsa', 'Jumlah', 'Harga Beli', 'Diterima', 'Asal'],
                 'count' => fn () => ProductBatch::query()->count(),
                 'rows' => fn () => ProductBatch::query()->with(['product', 'outlet'])->orderBy('id')->lazy()->map(fn (ProductBatch $b) => [$b->id, $b->product_id, $b->product?->name, $b->outlet?->name, $b->batch_number, $b->expires_at?->toDateString(), $b->quantity, $b->unit_cost, $b->received_at, $b->source->label()]),
+            ],
+            'pilihan_tambahan' => [
+                'label' => 'Pilihan tambahan (modifier)',
+                'headers' => ['ID', 'Grup', 'Aturan', 'Pilihan', 'Harga Tambahan', 'Bahan', 'Jumlah Bahan', 'Aktif', 'Dihapus'],
+                'count' => fn () => Modifier::withTrashed()->count(),
+                'rows' => fn () => Modifier::withTrashed()->with(['group', 'ingredient'])->orderBy('id')->lazy()->map(fn (Modifier $m) => [$m->id, $m->group?->name, $m->group?->ruleLabel(), $m->name, $m->price, $m->ingredient?->name, $m->ingredient_quantity, $m->is_active, $m->deleted_at]),
+            ],
+            'harga_grosir' => [
+                'label' => 'Harga grosir',
+                'headers' => ['Produk ID', 'Produk', 'Mulai Jumlah', 'Harga'],
+                'count' => fn () => ProductPriceTier::query()->count(),
+                'rows' => fn () => ProductPriceTier::query()->with('product')->orderBy('product_id')->orderBy('min_quantity')->lazy()->map(fn (ProductPriceTier $t) => [$t->product_id, $t->product?->name, $t->min_quantity, $t->price]),
+            ],
+            'komposisi_produk' => [
+                'label' => 'Komposisi & racikan',
+                'headers' => ['Produk ID', 'Produk', 'Bahan ID', 'Bahan', 'Jumlah per Satuan'],
+                'count' => fn () => ProductComponent::query()->count(),
+                'rows' => fn () => ProductComponent::query()->with(['product', 'component'])->orderBy('product_id')->lazy()->map(fn (ProductComponent $c) => [$c->product_id, $c->product?->name, $c->component_id, $c->component?->name, $c->quantity]),
             ],
             // Data pasien (UU PDP): hanya ikut bila pengekspor berizin melihat resep.
             ...(auth()->user()?->can('pharmacy.prescription.view') ? ['resep' => [

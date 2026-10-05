@@ -69,7 +69,7 @@ class CafePreset extends StorePreset
 
     public function capabilities(): array
     {
-        return ['business.product-attributes'];
+        return ['business.product-attributes', 'business.modifiers', 'business.order-type'];
     }
 
     public function productAttributes(): array
@@ -83,5 +83,20 @@ class CafePreset extends StorePreset
     public function suggestedUnits(): array
     {
         return ['cup', 'gelas', 'porsi', 'pcs', 'botol'];
+    }
+
+    public function modifierGroups(): array
+    {
+        return [
+            new PresetModifierGroup('Ukuran', 1, 1, [['Regular', 0], ['Large', 5000]], ['Kopi', 'Non-Kopi', 'Teh']),
+            new PresetModifierGroup('Gula', 0, 1, [['Normal', 0], ['Less Sugar', 0], ['No Sugar', 0]], ['Kopi', 'Non-Kopi', 'Teh']),
+            new PresetModifierGroup('Es', 0, 1, [['Normal Ice', 0], ['Less Ice', 0], ['Hot', 0]], ['Kopi', 'Non-Kopi', 'Teh']),
+            new PresetModifierGroup('Tambahan Kopi', 0, null, [['Extra Shot', 6000], ['Oat Milk', 8000], ['Sirup Vanilla', 5000]], ['Kopi']),
+        ];
+    }
+
+    public function extraRoles(): array
+    {
+        return ['dapur' => ['kitchen.view']];
     }
 }

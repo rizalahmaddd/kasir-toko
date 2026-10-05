@@ -71,7 +71,7 @@ class RestaurantPreset extends StorePreset
 
     public function capabilities(): array
     {
-        return ['business.product-attributes'];
+        return ['business.product-attributes', 'business.modifiers', 'business.order-type'];
     }
 
     public function productAttributes(): array
@@ -85,5 +85,18 @@ class RestaurantPreset extends StorePreset
     public function suggestedUnits(): array
     {
         return ['porsi', 'gelas', 'pcs', 'botol', 'paket'];
+    }
+
+    public function modifierGroups(): array
+    {
+        return [
+            new PresetModifierGroup('Level Pedas', 0, 1, [['Tidak Pedas', 0], ['Sedang', 0], ['Pedas', 0], ['Extra Pedas', 2000]], ['Paket Nasi', 'Lauk Pauk']),
+            new PresetModifierGroup('Tambahan', 0, null, [['Nasi', 6000], ['Telur Ceplok', 7000], ['Sambal', 4000]], ['Paket Nasi']),
+        ];
+    }
+
+    public function extraRoles(): array
+    {
+        return ['dapur' => ['kitchen.view']];
     }
 }

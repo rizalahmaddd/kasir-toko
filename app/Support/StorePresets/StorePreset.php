@@ -72,6 +72,16 @@ abstract class StorePreset
     }
 
     /**
+     * Grup pilihan tambahan contoh; hanya dibuat bila kapabilitas Pilihan Tambahan dinyalakan.
+     *
+     * @return list<PresetModifierGroup>
+     */
+    public function modifierGroups(): array
+    {
+        return [];
+    }
+
+    /**
      * Peran tambahan yang dibuat saat preset diterapkan, nama peran => izin.
      *
      * @return array<string, list<string>>

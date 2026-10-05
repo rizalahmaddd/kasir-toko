@@ -3,6 +3,7 @@
 namespace App\Livewire\Pos;
 
 use App\Enums\CashMovementType;
+use App\Enums\OrderType;
 use App\Models\CashShift;
 use App\Models\Category;
 use App\Models\Customer;
@@ -12,6 +13,8 @@ use App\Models\Prescription;
 use App\Models\Product;
 use App\Models\ProductUnit;
 use App\Services\DocumentNumberGenerator;
+use App\Services\Pos\HeldOrderService;
+use App\Services\Pos\ModifierService;
 use App\Services\Pos\PosException;
 use App\Services\Pos\ShiftService;
 use App\Support\CurrentOutlet;
@@ -39,6 +42,8 @@ use Livewire\Component;
 class Cashier extends Component
 {
     private const PAGE_SIZE = 48;
+
+    private const PAYLOAD_RELATIONS = ['units', 'priceTiers', 'modifierGroups.modifiers'];
 
     public string $search = '';
 
@@ -103,7 +108,7 @@ class Cashier extends Component
 
     private function heldOrdersQuery(): Builder
     {
-        return HeldOrder::query()->where('user_id', auth()->id())->forOutlet(app(CurrentOutlet::class)->id());
+        return app(HeldOrderService::class)->query(auth()->user());
     }
 
     /**
@@ -128,7 +133,7 @@ class Cashier extends Component
     {
         return Product::query()
             ->withOutletData()
-            ->with('units')
+            ->with(self::PAYLOAD_RELATIONS)
             ->where('is_active', true)
             ->search($this->search)
             ->when($this->categoryId, fn (Builder $query) => $query->where('category_id', $this->categoryId))
@@ -205,7 +210,7 @@ class Cashier extends Component
             return null;
         }
 
-        $query = fn () => Product::query()->withOutletData()->with('units')->where('is_active', true);
+        $query = fn () => Product::query()->withOutletData()->with(self::PAYLOAD_RELATIONS)->where('is_active', true);
         $product = $query()->where('barcode', $code)->first();
 
         if (! $product && Features::enabled('business.multi-unit') && ($unit = ProductUnit::query()->where('barcode', $code)->first())) {
@@ -232,7 +237,7 @@ class Cashier extends Component
 
         return Product::query()
             ->withOutletData()
-            ->with('units')
+            ->with(self::PAYLOAD_RELATIONS)
             ->whereIn('products.id', $ids)
             ->where('is_active', true)
             ->get()
@@ -298,38 +303,23 @@ class Cashier extends Component
 
     /**
      * @param  array<string, mixed>  $cart
+     * @return array{ok: bool, message?: string, merged?: bool, label?: string, ticket_url?: ?string}
      */
     #[Renderless]
     public function holdOrder(array $cart, string $label = ''): array
     {
-        $items = array_values(array_filter($cart['items'] ?? [], 'is_array'));
-
-        if ($items === []) {
-            return ['ok' => false, 'message' => 'Keranjang masih kosong.'];
+        try {
+            $result = app(HeldOrderService::class)->hold(auth()->user(), $cart, $label);
+        } catch (PosException $exception) {
+            return ['ok' => false, 'message' => $exception->getMessage()];
         }
 
-        if (count($items) > 300 || strlen((string) json_encode($cart)) > 200_000) {
-            return ['ok' => false, 'message' => 'Keranjang terlalu besar untuk ditunda.'];
-        }
-
-        $count = $this->heldOrdersQuery()->count();
-
-        if ($count >= 30) {
-            return ['ok' => false, 'message' => 'Transaksi tertunda sudah 30. Selesaikan atau hapus sebagian dulu.'];
-        }
-
-        $label = trim($label) ?: (($cart['customer']['name'] ?? null) ?: 'Pesanan #'.($count + 1));
-
-        HeldOrder::create([
-            'user_id' => auth()->id(),
-            'customer_id' => isset($cart['customer']['id']) && Customer::query()->whereKey($cart['customer']['id'])->exists() ? (int) $cart['customer']['id'] : null,
-            'label' => mb_substr($label, 0, 60),
-            'cart' => $cart,
-            'item_count' => count($items),
-            'total' => max(0, (int) ($cart['total'] ?? 0)),
-        ]);
-
-        return ['ok' => true, 'count' => $count + 1];
+        return [
+            'ok' => true,
+            'merged' => $result['merged'],
+            'label' => $result['order']->label,
+            'ticket_url' => $result['ticket'] ? route('print.kitchen-ticket', $result['ticket']) : null,
+        ];
     }
 
     /**
@@ -344,6 +334,8 @@ class Cashier extends Component
             ->map(fn (HeldOrder $order) => [
                 'id' => $order->id,
                 'label' => $order->label,
+                'table' => $order->table_label,
+                'shared' => $order->user_id !== auth()->id(),
                 'item_count' => $order->item_count,
                 'total' => $order->total,
                 'created' => $order->created_at->diffForHumans(),
@@ -357,16 +349,7 @@ class Cashier extends Component
     #[Renderless]
     public function resumeHeldOrder(int $id): ?array
     {
-        $order = $this->heldOrdersQuery()->find($id);
-
-        if (! $order) {
-            return null;
-        }
-
-        $cart = $order->cart;
-        $order->delete();
-
-        return $cart;
+        return app(HeldOrderService::class)->resume(auth()->user(), $id);
     }
 
     #[Renderless]
@@ -435,6 +418,8 @@ class Cashier extends Component
                 'default' => $unit->is_default_sale,
             ])->values()->all() : [],
             'rx' => $product->requires_prescription && Features::enabled('business.prescription'),
+            'tiers' => Features::enabled('business.tiered-price') ? $product->priceTiers->map(fn ($tier) => ['min' => (float) $tier->min_quantity, 'price' => (int) $tier->price])->values()->all() : [],
+            'modifier_groups' => Features::enabled('business.modifiers') ? ModifierService::payload($product) : [],
         ];
     }
 
@@ -489,6 +474,16 @@ class Cashier extends Component
             'methods' => collect(PosSettings::paymentMethods())->map(fn ($method) => ['value' => $method->value, 'label' => $method->shortLabel(), 'icon' => $method->icon()])->all(),
             'checkoutUrl' => route('pos.checkout'),
             'multiUnit' => Features::enabled('business.multi-unit'),
+            'modifiers' => Features::enabled('business.modifiers'),
+            'tieredPrice' => Features::enabled('business.tiered-price'),
+            'orderType' => [
+                'enabled' => Features::enabled('business.order-type'),
+                'options' => collect(OrderType::cases())->map(fn (OrderType $type) => ['value' => $type->value, 'label' => $type->shortLabel()])->all(),
+            ],
+            'serviceCharge' => [
+                'rate' => PosSettings::serviceChargeConfiguredRate(),
+                'dineInOnly' => PosSettings::serviceChargeDineInOnly(),
+            ],
             'prescription' => [
                 'enabled' => Features::enabled('business.prescription'),
                 'mode' => PosSettings::prescriptionMode(),

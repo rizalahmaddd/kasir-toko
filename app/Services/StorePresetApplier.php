@@ -5,6 +5,7 @@ namespace App\Services;
 use App\Enums\PaymentMethod;
 use App\Enums\StoreType;
 use App\Models\Category;
+use App\Models\ModifierGroup;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\Setting;
@@ -60,6 +61,10 @@ class StorePresetApplier
             return DB::transaction(function () use ($tenant, $type, $includeSampleProducts, $selectedCategories, $customSettings, $capabilities, $kept) {
                 // One summary log entry instead of an audit row and realtime broadcast per product.
                 $result = Model::withoutEvents(fn () => $this->createCatalog($type, $includeSampleProducts, $selectedCategories, $capabilities));
+
+                if (in_array('business.modifiers', $capabilities, true)) {
+                    Model::withoutEvents(fn () => $this->createModifierGroups($type));
+                }
 
                 $settings = StorePresets::settings($type);
                 if ($customSettings !== null && is_array($customSettings)) {
@@ -127,6 +132,27 @@ class StorePresetApplier
         }
 
         app(PermissionRegistrar::class)->forgetCachedPermissions();
+    }
+
+    /**
+     * Grup yang sudah ada (berdasarkan nama) dibiarkan; grup baru dipasang ke produk di kategori contohnya.
+     */
+    private function createModifierGroups(StoreType $type): void
+    {
+        foreach (StorePresets::for($type)->modifierGroups() as $order => $preset) {
+            if (ModifierGroup::query()->where('name', $preset->name)->exists()) {
+                continue;
+            }
+
+            $group = ModifierGroup::query()->create(['name' => $preset->name, 'min_select' => $preset->min, 'max_select' => $preset->max, 'sort_order' => $order + 1, 'is_active' => true]);
+
+            foreach ($preset->options as $index => [$name, $price]) {
+                $group->modifiers()->create(['name' => $name, 'price' => $price, 'sort_order' => $index + 1, 'is_active' => true]);
+            }
+
+            $productIds = Product::query()->whereHas('category', fn ($query) => $query->whereIn('name', $preset->categories))->pluck('id');
+            $group->products()->syncWithPivotValues($productIds, ['sort_order' => $order + 1]);
+        }
     }
 
     /**

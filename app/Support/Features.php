@@ -140,6 +140,26 @@ class Features
                     'description' => 'Golongan obat, obat keras wajib resep, pencatatan & verifikasi resep, salinan resep, dan etiket.',
                     'routes' => ['pharmacy.*'],
                 ],
+                'components' => [
+                    'label' => 'Komposisi & Racikan',
+                    'description' => 'Produk yang dibuat dari bahan lain dan memotong stok bahannya saat terjual, mis. puyer racikan atau paket.',
+                    'routes' => [],
+                ],
+                'modifiers' => [
+                    'label' => 'Pilihan Tambahan (Modifier)',
+                    'description' => 'Pilihan di kasir dengan harga tambahan, mis. ukuran, level gula, extra shot, atau topping.',
+                    'routes' => ['master-data.modifiers*'],
+                ],
+                'order-type' => [
+                    'label' => 'Tipe Pesanan & Meja',
+                    'description' => 'Makan di tempat, bawa pulang, atau antar; nomor meja & antrean, open bill per meja, dan tiket dapur.',
+                    'routes' => ['kitchen.*', 'print.kitchen-ticket'],
+                ],
+                'tiered-price' => [
+                    'label' => 'Harga Grosir',
+                    'description' => 'Harga satuan turun otomatis saat jumlah beli mencapai batas tertentu.',
+                    'routes' => [],
+                ],
             ],
         ],
         'reports' => [

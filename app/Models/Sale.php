@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Enums\OrderType;
 use App\Enums\SaleStatus;
 use App\Events\SaleRecorded;
 use App\Models\Concerns\Auditable;
@@ -49,6 +50,11 @@ class Sale extends Model
         'void_reason',
         'prescription_id',
         'flags',
+        'order_type',
+        'table_label',
+        'queue_number',
+        'service_charge_rate',
+        'service_charge_amount',
     ];
 
     /**
@@ -114,11 +120,37 @@ class Sale extends Model
         return $this->belongsTo(Prescription::class);
     }
 
+    /**
+     * @return HasMany<KitchenTicket, $this>
+     */
+    public function kitchenTickets(): HasMany
+    {
+        return $this->hasMany(KitchenTicket::class);
+    }
+
+    public function orderType(): ?OrderType
+    {
+        return OrderType::tryFrom((string) $this->order_type);
+    }
+
+    /**
+     * Penanda pesanan untuk struk dan tiket dapur, mis. "Meja 5" atau "Antrean 012".
+     */
+    public function orderLabel(): ?string
+    {
+        return match (true) {
+            filled($this->table_label) => "Meja {$this->table_label}",
+            $this->queue_number !== null => 'Antrean '.str_pad((string) $this->queue_number, 3, '0', STR_PAD_LEFT),
+            default => null,
+        };
+    }
+
     public const FLAG_LABELS = [
         'prescription_unverified' => 'Resep belum diverifikasi',
         'controlled_drug_sold' => 'Obat narkotika/psikotropika terjual',
         'expired_batch_sold' => 'Batch kedaluwarsa terjual',
         'outlet_locked_sync' => 'Disinkron saat outlet terkunci',
+        'modifier_snapshot' => 'Pilihan tambahan sudah berubah/dihapus saat disinkron',
     ];
 
     /**
@@ -166,6 +198,9 @@ class Sale extends Model
             'sold_at' => 'datetime',
             'voided_at' => 'datetime',
             'flags' => 'array',
+            'queue_number' => 'integer',
+            'service_charge_rate' => 'decimal:2',
+            'service_charge_amount' => 'integer',
         ];
     }
 }

@@ -87,6 +87,21 @@
             </section>
 
             <section class="bg-slate-900/80 border border-slate-800/80 rounded-xl p-4 sm:p-5 space-y-3.5">
+                <h3 class="text-sm font-bold text-slate-100 flex items-center gap-2"><i data-lucide="hand-platter" class="w-4 h-4 text-slate-400"></i> Service charge</h3>
+                <div class="grid grid-cols-2 gap-3.5 items-start">
+                    <div>
+                        <x-input-label for="serviceChargeRate" value="Tarif (%)" />
+                        <x-text-input wire:model="serviceChargeRate" id="serviceChargeRate" inputmode="decimal" class="w-full font-mono" placeholder="0 = tidak dipungut" />
+                        <x-input-error :messages="$errors->get('serviceChargeRate')" class="mt-1.5" />
+                    </div>
+                    <p class="text-[11px] text-slate-400 pt-6">Dihitung dari subtotal sesudah diskon, lalu ikut dikenai pajak.</p>
+                </div>
+                @if (\App\Support\Features::enabled('business.order-type'))
+                    <x-checkbox-card wire:model="serviceChargeDineInOnly" label="Hanya untuk makan di tempat" description="Pesanan bawa pulang dan antar tidak dikenai service charge." />
+                @endif
+            </section>
+
+            <section class="bg-slate-900/80 border border-slate-800/80 rounded-xl p-4 sm:p-5 space-y-3.5">
                 <h3 class="text-sm font-bold text-slate-100 flex items-center gap-2"><i data-lucide="warehouse" class="w-4 h-4 text-slate-400"></i> Stok</h3>
                 <x-checkbox-card wire:model="allowNegativeStock" label="Tetap boleh menjual saat stok di sistem habis" description="Berguna kalau barang fisik ada tapi stok belum dicatat. Stok bisa menjadi minus dan ditandai merah di halaman Stok." />
             </section>

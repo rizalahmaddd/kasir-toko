@@ -2,10 +2,14 @@
 
 namespace App\Services;
 
+use App\Models\ModifierGroup;
 use App\Models\Prescription;
 use App\Models\Product;
 use App\Models\ProductBatch;
+use App\Models\ProductComponent;
+use App\Models\ProductPriceTier;
 use App\Models\ProductUnit;
+use App\Models\Sale;
 use App\Services\Pos\BatchService;
 use App\Support\Features;
 
@@ -51,6 +55,10 @@ class BusinessCapabilities
             'business.multi-unit' => fn () => ProductUnit::query()->exists(),
             'business.batch-expiry' => fn () => ProductBatch::query()->whereNotNull('batch_number')->exists(),
             'business.prescription' => fn () => Prescription::query()->exists(),
+            'business.components' => fn () => ProductComponent::query()->exists(),
+            'business.modifiers' => fn () => ModifierGroup::query()->exists(),
+            'business.tiered-price' => fn () => ProductPriceTier::query()->exists(),
+            'business.order-type' => fn () => Sale::query()->whereNotNull('order_type')->exists(),
         ];
 
         return array_keys(array_filter($checks, fn (callable $check) => $check()));

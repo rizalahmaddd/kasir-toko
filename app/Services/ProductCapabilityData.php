@@ -4,10 +4,12 @@ namespace App\Services;
 
 use App\Enums\DrugClass;
 use App\Models\Product;
+use App\Models\ProductComponent;
 use App\Models\ProductUnit;
 use App\Services\Pos\BatchService;
 use App\Support\Features;
 use App\Support\ProductAttributes;
+use App\Support\TenantRule;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
@@ -37,6 +39,14 @@ class ProductCapabilityData
             'units.*.price' => ['nullable', 'integer', 'min:0', 'max:999999999999'],
             'units.*.barcode' => ['nullable', 'string', 'max:64'],
             'units.*.is_default_sale' => ['boolean'],
+            'price_tiers' => ['nullable', 'array', 'max:10'],
+            'price_tiers.*.min_quantity' => ['required', 'numeric', 'gt:0', 'max:9999999'],
+            'price_tiers.*.price' => ['required', 'integer', 'min:0', 'max:999999999999'],
+            'modifier_group_ids' => ['nullable', 'array', 'max:20'],
+            'modifier_group_ids.*' => ['integer', TenantRule::exists('modifier_groups', 'id')->whereNull('deleted_at')],
+            'components' => ['nullable', 'array', 'max:20'],
+            'components.*.component_id' => ['required', 'integer', TenantRule::exists('products', 'id')->whereNull('deleted_at')],
+            'components.*.quantity' => ['required', 'numeric', 'gt:0', 'max:999999'],
         ];
     }
 
@@ -49,6 +59,12 @@ class ProductCapabilityData
             'units.*.name.required' => 'Nama satuan wajib diisi.',
             'units.*.factor.required' => 'Isi berapa satuan dasar dalam satuan ini.',
             'units.*.factor.gt' => 'Isi satuan harus lebih dari 0.',
+            'price_tiers.*.min_quantity.required' => 'Isi jumlah minimal pembelian.',
+            'price_tiers.*.min_quantity.gt' => 'Jumlah minimal harus lebih dari 0.',
+            'price_tiers.*.price.required' => 'Isi harga grosirnya.',
+            'components.*.component_id.required' => 'Pilih bahannya.',
+            'components.*.quantity.required' => 'Isi jumlah bahan per satuan.',
+            'components.*.quantity.gt' => 'Jumlah bahan harus lebih dari 0.',
         ];
     }
 
@@ -89,6 +105,18 @@ class ProductCapabilityData
     {
         if (array_key_exists('units', $data) && Features::enabled('business.multi-unit')) {
             $this->syncUnits($product, $data['units'] ?? []);
+        }
+
+        if (array_key_exists('price_tiers', $data) && Features::enabled('business.tiered-price')) {
+            $this->syncTiers($product, $data['price_tiers'] ?? []);
+        }
+
+        if (array_key_exists('modifier_group_ids', $data) && Features::enabled('business.modifiers')) {
+            $product->modifierGroups()->sync(collect($data['modifier_group_ids'] ?? [])->map(fn ($id) => (int) $id)->unique()->values()->mapWithKeys(fn (int $id, int $order) => [$id => ['sort_order' => $order + 1]])->all());
+        }
+
+        if (array_key_exists('components', $data) && Features::enabled('business.components')) {
+            $this->syncComponents($product, $data['components'] ?? []);
         }
 
         if ($product->wasChanged('track_batch') && $product->tracksBatches()) {
@@ -134,6 +162,55 @@ class ProductCapabilityData
         if ($errors !== []) {
             throw ValidationException::withMessages($errors);
         }
+    }
+
+    /**
+     * @param  list<array<string, mixed>>  $tiers
+     */
+    private function syncTiers(Product $product, array $tiers): void
+    {
+        $rows = collect($tiers)->map(fn (array $tier) => ['min_quantity' => round((float) $tier['min_quantity'], 3), 'price' => (int) $tier['price']])->sortBy('min_quantity')->values();
+
+        foreach ($rows as $index => $row) {
+            if ($rows->where('min_quantity', $row['min_quantity'])->count() > 1) {
+                throw ValidationException::withMessages(["price_tiers.{$index}.min_quantity" => 'Jumlah minimal ini sudah dipakai tingkat lain.']);
+            }
+
+            if ($row['price'] >= $product->price) {
+                throw ValidationException::withMessages(["price_tiers.{$index}.price" => 'Harga grosir harus lebih murah dari harga jual biasa.']);
+            }
+        }
+
+        $product->priceTiers()->delete();
+        $rows->each(fn (array $row) => $product->priceTiers()->create($row));
+    }
+
+    /**
+     * Bahan racikan tidak boleh produk itu sendiri atau produk racikan lain, supaya potongan stok tidak berputar.
+     *
+     * @param  list<array<string, mixed>>  $components
+     */
+    private function syncComponents(Product $product, array $components): void
+    {
+        $rows = collect($components)->map(fn (array $row) => ['component_id' => (int) $row['component_id'], 'quantity' => round((float) $row['quantity'], 3)]);
+        $compound = ProductComponent::query()->whereIn('product_id', $rows->pluck('component_id'))->pluck('product_id')->all();
+
+        foreach ($rows as $index => $row) {
+            if ($row['component_id'] === $product->id || in_array($row['component_id'], $compound, true)) {
+                throw ValidationException::withMessages(["components.{$index}.component_id" => 'Bahan tidak boleh produk ini sendiri atau produk racikan lain.']);
+            }
+
+            if ($rows->where('component_id', $row['component_id'])->count() > 1) {
+                throw ValidationException::withMessages(["components.{$index}.component_id" => 'Bahan ini sudah ada di daftar.']);
+            }
+        }
+
+        if ($rows->isNotEmpty() && ProductComponent::query()->where('component_id', $product->id)->exists()) {
+            throw ValidationException::withMessages(['components' => 'Produk ini dipakai sebagai bahan racikan lain, jadi tidak bisa punya komposisi sendiri.']);
+        }
+
+        $product->components()->delete();
+        $rows->each(fn (array $row) => $product->components()->create($row));
     }
 
     /**

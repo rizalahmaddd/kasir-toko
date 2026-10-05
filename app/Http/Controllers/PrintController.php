@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\CashShift;
 use App\Models\Customer;
+use App\Models\KitchenTicket;
 use App\Models\Sale;
 use App\Support\CurrentOutlet;
 use App\Support\OutletIdentity;
@@ -39,6 +40,22 @@ class PrintController extends Controller
         return view('print.receipt', [
             'identity' => OutletIdentity::for($sale->outlet),
             'sale' => $sale,
+            'width' => in_array($request->query('width'), ['58', '80'], true) ? $request->query('width') : PosSettings::receiptWidth(),
+            'autoPrint' => $request->boolean('print') || $request->boolean('embed'),
+            'embedded' => $request->boolean('embed'),
+        ]);
+    }
+
+    public function kitchenTicket(Request $request, KitchenTicket $ticket): View
+    {
+        $user = $request->user();
+        abort_unless($user->can('pos.sell') || $user->can('kitchen.view'), 403);
+
+        $ticket->load('sale', 'user');
+        app(CurrentOutlet::class)->set($ticket->outlet_id);
+
+        return view('print.kitchen-ticket', [
+            'ticket' => $ticket,
             'width' => in_array($request->query('width'), ['58', '80'], true) ? $request->query('width') : PosSettings::receiptWidth(),
             'autoPrint' => $request->boolean('print') || $request->boolean('embed'),
             'embedded' => $request->boolean('embed'),

@@ -302,8 +302,11 @@
                 $showPharmacy = \App\Support\Features::enabled('business.prescription');
                 $showBatch = \App\Support\Features::enabled('business.batch-expiry') && $track_stock;
                 $showUnits = \App\Support\Features::enabled('business.multi-unit');
+                $showTiers = \App\Support\Features::enabled('business.tiered-price');
+                $showModifiers = \App\Support\Features::enabled('business.modifiers');
+                $showComponents = \App\Support\Features::enabled('business.components') && ! $track_stock;
             @endphp
-            @if ($attributeFields || $showPharmacy || $showBatch || $showUnits)
+            @if ($attributeFields || $showPharmacy || $showBatch || $showUnits || $showTiers || $showModifiers || $showComponents)
                 <div class="space-y-4 bg-slate-950/40 p-4 rounded-xl border border-slate-800/60">
                     <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-400 pb-1.5 border-b border-slate-800/80">Khusus usaha</p>
 
@@ -407,6 +410,89 @@
                                     <x-icon-button icon="trash" :label="'Hapus satuan '.($row['name'] ?: ($index + 1))" tone="danger" wire:click="removeUnit({{ $index }})" />
                                 </div>
                             @endforeach
+                        </div>
+                    @endif
+
+                    @if ($showTiers)
+                        <div class="space-y-2.5">
+                            <div class="flex items-center justify-between gap-3">
+                                <div>
+                                    <p class="text-xs font-semibold text-slate-200">Harga grosir</p>
+                                    <p class="text-[11px] text-slate-400">Harga per {{ $unit ?: 'pcs' }} turun otomatis di kasir saat jumlah beli mencapai batasnya.</p>
+                                </div>
+                                <x-secondary-button size="xs" type="button" wire:click="addTier" :disabled="count($price_tiers) >= 10">
+                                    <i data-lucide="plus" class="w-3.5 h-3.5"></i> Tambah Tingkat
+                                </x-secondary-button>
+                            </div>
+                            @foreach ($price_tiers as $index => $tier)
+                                <div wire:key="tier-row-{{ $index }}" class="grid grid-cols-[1fr_1fr_auto] gap-2 items-start rounded-lg border border-slate-800/80 p-2.5">
+                                    <div>
+                                        <x-input-label :for="'tier-min-'.$index" :value="'Mulai beli ('.($unit ?: 'pcs').')'" />
+                                        <x-text-input wire:model="price_tiers.{{ $index }}.min_quantity" :id="'tier-min-'.$index" inputmode="decimal" class="w-full font-mono" placeholder="mis. 12" />
+                                        <x-input-error :messages="$errors->get('price_tiers.'.$index.'.min_quantity')" class="mt-1" />
+                                    </div>
+                                    <div>
+                                        <x-input-label :for="'tier-price-'.$index" value="Harga per satuan" />
+                                        <x-text-input wire:model="price_tiers.{{ $index }}.price" :id="'tier-price-'.$index" inputmode="numeric" class="w-full font-mono" placeholder="Rp" />
+                                        <x-input-error :messages="$errors->get('price_tiers.'.$index.'.price')" class="mt-1" />
+                                    </div>
+                                    <x-icon-button icon="trash" label="Hapus tingkat harga" tone="danger" class="mt-6" wire:click="removeTier({{ $index }})" />
+                                </div>
+                            @endforeach
+                        </div>
+                    @endif
+
+                    @if ($showModifiers)
+                        @php $modifierGroups = $this->modifierGroupChoices(); @endphp
+                        <div class="space-y-2">
+                            <p class="text-xs font-semibold text-slate-200">Pilihan tambahan di kasir</p>
+                            @if ($modifierGroups->isEmpty())
+                                <p class="text-[11px] text-slate-400">Belum ada grup pilihan. Buat dulu di <a href="{{ route('master-data.modifiers') }}" wire:navigate class="text-emerald-400 hover:underline">Pilihan Tambahan</a>.</p>
+                            @else
+                                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                                    @foreach ($modifierGroups as $group)
+                                        <label wire:key="product-modgroup-{{ $group->id }}" class="flex items-center gap-2.5 min-h-[44px] rounded-lg border border-slate-800/80 px-3 text-sm text-slate-200 cursor-pointer hover:border-slate-700">
+                                            <x-checkbox wire:model="modifier_group_ids" value="{{ $group->id }}" />
+                                            <span class="min-w-0 flex-1 truncate">{{ $group->name }}</span>
+                                            <span class="text-[11px] text-slate-400 shrink-0">{{ $group->ruleLabel() }}</span>
+                                        </label>
+                                    @endforeach
+                                </div>
+                            @endif
+                        </div>
+                    @endif
+
+                    @if ($showComponents)
+                        <div class="space-y-2.5">
+                            <div class="flex items-center justify-between gap-3">
+                                <div>
+                                    <p class="text-xs font-semibold text-slate-200">Komposisi / racikan</p>
+                                    <p class="text-[11px] text-slate-400">Stok produk ini tidak dilacak; setiap 1 {{ $unit ?: 'pcs' }} terjual memotong stok bahan di bawah.</p>
+                                </div>
+                                <x-secondary-button size="xs" type="button" wire:click="addComponent" :disabled="count($components) >= 20">
+                                    <i data-lucide="plus" class="w-3.5 h-3.5"></i> Tambah Bahan
+                                </x-secondary-button>
+                            </div>
+                            @php $componentChoices = $this->componentChoices(); @endphp
+                            @foreach ($components as $index => $component)
+                                <div wire:key="component-row-{{ $index }}" class="grid grid-cols-[1fr_7rem_auto] gap-2 items-start rounded-lg border border-slate-800/80 p-2.5">
+                                    <div>
+                                        <x-select wire:model="components.{{ $index }}.component_id" aria-label="Bahan">
+                                            <option value="">Pilih bahan</option>
+                                            @foreach ($componentChoices as $choice)
+                                                <option value="{{ $choice->id }}">{{ $choice->name }} ({{ $choice->unit }})</option>
+                                            @endforeach
+                                        </x-select>
+                                        <x-input-error :messages="$errors->get('components.'.$index.'.component_id')" class="mt-1" />
+                                    </div>
+                                    <div>
+                                        <x-text-input wire:model="components.{{ $index }}.quantity" aria-label="Jumlah bahan" inputmode="decimal" class="w-full font-mono text-right" placeholder="Jumlah" />
+                                        <x-input-error :messages="$errors->get('components.'.$index.'.quantity')" class="mt-1" />
+                                    </div>
+                                    <x-icon-button icon="trash" label="Hapus bahan" tone="danger" wire:click="removeComponent({{ $index }})" />
+                                </div>
+                            @endforeach
+                            <x-input-error :messages="$errors->get('components')" />
                         </div>
                     @endif
                 </div>

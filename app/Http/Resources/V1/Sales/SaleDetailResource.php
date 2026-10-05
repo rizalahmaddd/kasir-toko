@@ -11,14 +11,15 @@ use Illuminate\Http\Resources\Json\JsonResource;
 /**
  * Detail transaksi lengkap dengan barang, pembayaran, dan aksi yang boleh dilakukan akun ini.
  * `cash_received` adalah uang tunai yang diserahkan pembeli, `change_amount` kembaliannya. `flags` menandai
- * transaksi offline yang perlu ditinjau (mis. `prescription_unverified`, `expired_batch_sold`).
+ * transaksi offline yang perlu ditinjau (mis. `prescription_unverified`, `expired_batch_sold`, `modifier_snapshot`).
+ * `order_type`, `table_label`, `queue_number`, dan service charge diisi bila Tipe Pesanan & Meja / service charge dipakai.
  *
  * @mixin Sale
  */
 class SaleDetailResource extends JsonResource
 {
     /**
-     * @return array{id: int, number: string, client_uuid: string|null, status: string, status_label: string, sold_at: string, outlet: array{id: int, name: string, code: string}|null, cashier: UserSummaryResource, customer: array{id: int, code: string, name: string, phone: string|null}|null, shift: array{id: int, number: string}|null, subtotal: int, discount_type: string|null, discount_value: numeric-string, discount_amount: int, tax_rate: numeric-string, tax_amount: int, total: int, paid_amount: int, cash_received: int, change_amount: int, due_amount: int, note: string|null, items: list<SaleItemResource>, payments: list<SalePaymentResource>, voided_at: string|null, voided_by: UserSummaryResource|null, void_reason: string|null, prescription: array{id: int, number: string, doctor_name: string, patient_name: string|null}|null, flags: list<string>, flag_labels: list<string>, whatsapp_url: string, abilities: array{void: bool, collect_payment: bool}}
+     * @return array{id: int, number: string, client_uuid: string|null, status: string, status_label: string, sold_at: string, outlet: array{id: int, name: string, code: string}|null, cashier: UserSummaryResource, customer: array{id: int, code: string, name: string, phone: string|null}|null, shift: array{id: int, number: string}|null, subtotal: int, discount_type: string|null, discount_value: numeric-string, discount_amount: int, tax_rate: numeric-string, tax_amount: int, service_charge_rate: numeric-string, service_charge_amount: int, order_type: string|null, order_type_label: string|null, table_label: string|null, queue_number: int|null, total: int, paid_amount: int, cash_received: int, change_amount: int, due_amount: int, note: string|null, items: list<SaleItemResource>, payments: list<SalePaymentResource>, voided_at: string|null, voided_by: UserSummaryResource|null, void_reason: string|null, prescription: array{id: int, number: string, doctor_name: string, patient_name: string|null}|null, flags: list<string>, flag_labels: list<string>, whatsapp_url: string, abilities: array{void: bool, collect_payment: bool}}
      */
     public function toArray(Request $request): array
     {
@@ -47,6 +48,12 @@ class SaleDetailResource extends JsonResource
             'discount_amount' => $this->discount_amount,
             'tax_rate' => $this->tax_rate,
             'tax_amount' => $this->tax_amount,
+            'service_charge_rate' => $this->service_charge_rate,
+            'service_charge_amount' => $this->service_charge_amount,
+            'order_type' => $this->order_type,
+            'order_type_label' => $this->orderType()?->label(),
+            'table_label' => $this->table_label,
+            'queue_number' => $this->queue_number,
             'total' => $this->total,
             'paid_amount' => $this->paid_amount,
             'cash_received' => $this->cash_received,

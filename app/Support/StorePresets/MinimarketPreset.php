@@ -70,7 +70,7 @@ class MinimarketPreset extends StorePreset
 
     public function capabilities(): array
     {
-        return ['business.product-attributes', 'business.multi-unit', 'business.batch-expiry'];
+        return ['business.product-attributes', 'business.multi-unit', 'business.batch-expiry', 'business.tiered-price'];
     }
 
     public function productAttributes(): array

@@ -27,6 +27,8 @@ class SaleItem extends Model
         'unit_factor',
         'base_quantity',
         'prescription_item_id',
+        'modifiers',
+        'modifiers_total',
     ];
 
     /**
@@ -51,6 +53,24 @@ class SaleItem extends Model
     public function batches(): HasMany
     {
         return $this->hasMany(SaleItemBatch::class);
+    }
+
+    /**
+     * @return HasMany<SaleItemComponent, $this>
+     */
+    public function components(): HasMany
+    {
+        return $this->hasMany(SaleItemComponent::class);
+    }
+
+    /**
+     * Nama pilihan tambahan yang dipilih, mis. "Large, Less Sugar".
+     */
+    public function modifierSummary(): ?string
+    {
+        $names = array_filter(array_map(fn ($modifier) => is_array($modifier) ? ($modifier['name'] ?? null) : null, $this->modifiers ?? []));
+
+        return $names === [] ? null : implode(', ', $names);
     }
 
     /**
@@ -79,6 +99,8 @@ class SaleItem extends Model
             'cost_price' => 'integer',
             'discount_amount' => 'integer',
             'total' => 'integer',
+            'modifiers' => 'array',
+            'modifiers_total' => 'integer',
         ];
     }
 }

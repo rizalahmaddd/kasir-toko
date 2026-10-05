@@ -67,7 +67,7 @@ class BakeryPreset extends StorePreset
 
     public function capabilities(): array
     {
-        return ['business.product-attributes', 'business.batch-expiry'];
+        return ['business.product-attributes', 'business.batch-expiry', 'business.modifiers'];
     }
 
     public function productAttributes(): array
@@ -81,5 +81,12 @@ class BakeryPreset extends StorePreset
     public function suggestedUnits(): array
     {
         return ['pcs', 'loyang', 'potong', 'box', 'pak'];
+    }
+
+    public function modifierGroups(): array
+    {
+        return [
+            new PresetModifierGroup('Hiasan Kue', 0, null, [['Tulisan Cokelat', 10000], ['Lilin Angka', 5000], ['Topper', 15000]], ['Kue Ulang Tahun']),
+        ];
     }
 }

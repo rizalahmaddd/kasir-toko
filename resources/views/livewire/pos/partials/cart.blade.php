@@ -26,6 +26,21 @@
         <x-icon-button icon="trash-2" label="Kosongkan keranjang" tone="danger" x-show="cart.items.length" @click="$dispatch('open-modal', 'pos-clear')" />
     </div>
 
+    <div x-show="config.orderType.enabled" x-cloak class="shrink-0 flex items-center gap-2 px-3 sm:px-4 py-2 border-b border-slate-800/80">
+        <x-segmented class="flex-1 [&>*]:flex-1" aria-label="Tipe pesanan">
+            <template x-for="option in config.orderType.options" :key="option.value">
+                <x-tab-button x-bind:aria-pressed="cart.orderType === option.value" @click="cart.orderType = option.value"
+                    x-bind:class="cart.orderType === option.value ? '!bg-emerald-500/10 !text-emerald-600 dark:!text-emerald-400 !border-emerald-500/30' : ''">
+                    <span x-text="option.label"></span>
+                </x-tab-button>
+            </template>
+        </x-segmented>
+        <label x-show="cart.orderType === 'dine_in'" class="shrink-0 w-24">
+            <span class="sr-only">Nomor meja</span>
+            <x-text-input x-model="cart.table" maxlength="30" class="w-full !h-10 text-center text-sm font-semibold" placeholder="Meja" />
+        </label>
+    </div>
+
     <div x-show="needsPrescription || cart.prescription || cart.prescriptionDraft" x-cloak
         class="shrink-0 flex items-center gap-2.5 px-3 sm:px-4 py-2 border-b border-slate-800/80"
         :class="cart.prescription || cart.prescriptionDraft ? 'bg-emerald-500/5' : 'bg-rose-500/10'">
@@ -66,8 +81,10 @@
                             <span x-show="line.rx" class="inline-flex align-middle px-1 rounded bg-rose-500/15 text-rose-400 text-[9px] font-extrabold mr-0.5" title="Wajib resep">R</span>
                             <span x-text="line.name"></span>
                         </span>
+                        <span x-show="line.modifiers?.length" class="block text-[11px] text-sky-300/90 leading-snug truncate" x-text="modifierNames(line)"></span>
                         <div class="flex items-center gap-1.5 mt-0.5">
-                            <span class="text-[11px] text-slate-400 tabular-nums" x-text="`${rupiah(line.price)} × ${quantity(line.quantity)} ${line.unit}`"></span>
+                            <span class="text-[11px] text-slate-400 tabular-nums" x-text="`${rupiah(linePrice(line) + (line.modifiers || []).reduce((s, m) => s + m.price, 0))} × ${quantity(line.quantity)} ${line.unit}`"></span>
+                            <span x-show="lineTiered(line)" class="px-1.5 rounded bg-amber-500/10 text-amber-400 text-[10px] font-bold">GROSIR</span>
                             <span x-show="line.discount > 0" class="px-1.5 py-0.2 rounded bg-emerald-500/10 text-emerald-400 text-[10px] font-bold tabular-nums" x-text="`-${rupiah(lineDiscount(line))}`"></span>
                         </div>
                         <span x-show="line.note" class="block text-[11px] text-slate-400 italic truncate mt-0.5" x-text="line.note"></span>
@@ -109,6 +126,10 @@
                     <span x-show="!config.canDiscount && discountAmount > 0">Diskon</span>
                 </dt>
                 <dd x-show="discountAmount > 0" class="tabular-nums font-bold text-emerald-600 dark:text-emerald-400" x-text="`-${rupiah(discountAmount)}`"></dd>
+            </div>
+            <div x-show="serviceAmount > 0" class="flex justify-between text-slate-400">
+                <dt x-text="`Service ${quantity(serviceRate)}%`"></dt>
+                <dd class="tabular-nums font-semibold text-slate-200" x-text="rupiah(serviceAmount)"></dd>
             </div>
             <div x-show="config.taxRate > 0" class="flex justify-between text-slate-400">
                 <dt x-text="`${config.taxLabel} ${quantity(config.taxRate)}%`"></dt>
