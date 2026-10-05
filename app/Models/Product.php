@@ -5,6 +5,7 @@ namespace App\Models;
 use App\Events\ProductChanged;
 use App\Models\Concerns\Auditable;
 use App\Models\Concerns\BelongsToTenant;
+use App\Support\CurrentOutlet;
 use Database\Factories\ProductFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -51,6 +52,22 @@ class Product extends Model
      */
     protected static function booted(): void
     {
+        // Baris stok dibuat untuk semua outlet sejak produk ada; stok awal (kalau ada) ikut outlet utama.
+        static::created(function (Product $product) {
+            $outlets = Outlet::query()->withoutGlobalScopes()->where('tenant_id', $product->tenant_id)->get(['id', 'is_primary']);
+
+            if ($outlets->isNotEmpty()) {
+                ProductStock::query()->insert($outlets->map(fn (Outlet $outlet) => [
+                    'tenant_id' => $product->tenant_id,
+                    'product_id' => $product->id,
+                    'outlet_id' => $outlet->id,
+                    'stock' => $outlet->is_primary ? (float) ($product->getAttributes()['stock'] ?? 0) : 0,
+                    'created_at' => now(),
+                    'updated_at' => now(),
+                ])->all());
+            }
+        });
+
         static::softDeleted(function (Product $product) {
             if ($product->barcode !== null) {
                 $product->forceFill(['barcode' => null])->saveQuietly();
@@ -75,6 +92,106 @@ class Product extends Model
     }
 
     /**
+     * @return HasMany<ProductStock, $this>
+     */
+    public function outletStocks(): HasMany
+    {
+        return $this->hasMany(ProductStock::class);
+    }
+
+    /**
+     * @return HasMany<ProductOutletPrice, $this>
+     */
+    public function outletPrices(): HasMany
+    {
+        return $this->hasMany(ProductOutletPrice::class);
+    }
+
+    /**
+     * Tambahkan stok, stok minimum, dan harga milik satu outlet sebagai kolom outlet_stock,
+     * outlet_min_stock, outlet_price, dan has_outlet_price. Memakai subquery supaya nama kolom
+     * di where/order query pemanggil tidak jadi ambigu.
+     *
+     * @param  Builder<Product>  $query
+     */
+    public function scopeWithOutletData(Builder $query, ?int $outletId = null): void
+    {
+        $outletId ??= app(CurrentOutlet::class)->idOrPrimary() ?? 0;
+
+        $query->addSelect('products.*')->selectRaw(
+            'COALESCE('.self::outletStockSql('stock').', 0) as outlet_stock, '
+            .'COALESCE('.self::outletStockSql('min_stock').', products.min_stock) as outlet_min_stock, '
+            .'COALESCE('.self::outletPriceSql().', products.price) as outlet_price, '
+            .'('.self::outletPriceSql().' IS NOT NULL) as has_outlet_price',
+            [$outletId, $outletId, $outletId, $outletId],
+        );
+    }
+
+    /**
+     * Muat stok, stok minimum, dan harga outlet ke model yang sudah ada (mis. hasil route binding),
+     * supaya outletStock() dan effectivePrice() tidak jatuh ke nilai total/bawaan.
+     */
+    public function loadOutletData(?int $outletId = null): static
+    {
+        $fresh = static::query()->withTrashed()->withOutletData($outletId)->whereKey($this->id)->first();
+
+        if ($fresh) {
+            $extra = array_intersect_key($fresh->getAttributes(), array_flip(['outlet_stock', 'outlet_min_stock', 'outlet_price', 'has_outlet_price']));
+            $this->setRawAttributes([...$this->getAttributes(), ...$extra], true);
+        }
+
+        return $this;
+    }
+
+    private static function outletStockSql(string $column): string
+    {
+        return "(select ps.{$column} from product_stocks ps where ps.product_id = products.id and ps.outlet_id = ?)";
+    }
+
+    private static function outletPriceSql(): string
+    {
+        return '(select pp.price from product_outlet_prices pp where pp.product_id = products.id and pp.outlet_id = ?)';
+    }
+
+    /**
+     * Harga jual yang berlaku di outlet: harga khusus outlet, atau harga bawaan produk.
+     */
+    public function priceAt(?int $outletId = null): int
+    {
+        $outletId ??= app(CurrentOutlet::class)->idOrPrimary();
+
+        $override = $outletId === null ? null : ProductOutletPrice::query()->where('product_id', $this->id)->where('outlet_id', $outletId)->value('price');
+
+        return (int) ($override ?? $this->price);
+    }
+
+    /**
+     * Harga efektif outlet dari scopeWithOutletData(); tanpa itu, harga bawaan produk.
+     */
+    public function effectivePrice(): int
+    {
+        return (int) ($this->getAttributes()['outlet_price'] ?? $this->price);
+    }
+
+    public function hasOutletPrice(): bool
+    {
+        return (bool) ($this->getAttributes()['has_outlet_price'] ?? false);
+    }
+
+    /**
+     * Stok outlet dari scopeWithOutletData(); tanpa itu, stok total (sama untuk toko satu outlet).
+     */
+    public function outletStock(): float
+    {
+        return (float) ($this->getAttributes()['outlet_stock'] ?? $this->stock);
+    }
+
+    public function outletMinStock(): float
+    {
+        return (float) ($this->getAttributes()['outlet_min_stock'] ?? $this->min_stock);
+    }
+
+    /**
      * @param  Builder<Product>  $query
      */
     public function scopeSearch(Builder $query, ?string $term): void
@@ -93,16 +210,47 @@ class Product extends Model
     }
 
     /**
+     * Stok menipis di satu outlet (default outlet aktif), memakai stok minimum outlet kalau diisi.
+     *
      * @param  Builder<Product>  $query
      */
-    public function scopeLowStock(Builder $query): void
+    public function scopeLowStock(Builder $query, ?int $outletId = null): void
     {
-        $query->where('track_stock', true)->whereColumn('stock', '<=', 'min_stock');
+        $outletId ??= app(CurrentOutlet::class)->idOrPrimary() ?? 0;
+
+        $query->where('products.track_stock', true)->whereRaw(
+            'COALESCE('.self::outletStockSql('stock').', 0) <= COALESCE('.self::outletStockSql('min_stock').', products.min_stock)',
+            [$outletId, $outletId],
+        );
+    }
+
+    /**
+     * @param  Builder<Product>  $query
+     */
+    public function scopeOutOfStock(Builder $query, ?int $outletId = null): void
+    {
+        $outletId ??= app(CurrentOutlet::class)->idOrPrimary() ?? 0;
+
+        $query->where('products.track_stock', true)->whereRaw('COALESCE('.self::outletStockSql('stock').', 0) <= 0', [$outletId]);
+    }
+
+    /**
+     * Bandingkan stok outlet dengan angka tertentu, mis. whereOutletStock('>', 0).
+     *
+     * @param  Builder<Product>  $query
+     */
+    public function scopeWhereOutletStock(Builder $query, string $operator, float $value, ?int $outletId = null): void
+    {
+        $outletId ??= app(CurrentOutlet::class)->idOrPrimary() ?? 0;
+        abort_unless(in_array($operator, ['>', '>=', '<', '<=', '='], true), 500);
+
+        // Angka ditulis sebagai literal: PDO mengikat float sebagai teks, dan SQLite menganggap teks lebih besar dari angka.
+        $query->whereRaw('COALESCE('.self::outletStockSql('stock').', 0) '.$operator.' '.sprintf('%.3F', $value), [$outletId]);
     }
 
     public function isLowStock(): bool
     {
-        return $this->track_stock && (float) $this->stock <= (float) $this->min_stock;
+        return $this->track_stock && $this->outletStock() <= $this->outletMinStock();
     }
 
     public function imageUrl(): ?string

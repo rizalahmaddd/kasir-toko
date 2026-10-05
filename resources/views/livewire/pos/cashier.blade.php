@@ -2,7 +2,9 @@
     $shift = $this->shift;
     $products = $this->products;
     $hasMore = $products->count() > $limit;
-    $config = $this->config() + ['hasShift' => (bool) $shift];
+    $outletName = app(\App\Support\CurrentOutlet::class)->isMultiOutlet() ? $this->outlet?->name : null;
+    $otherOutletShift = $this->shiftInOtherOutlet;
+    $config = $this->config() + ['hasShift' => (bool) $shift && ! $otherOutletShift && ! $this->outletLocked];
 @endphp
 
 <div x-data="posCashier(@js($config))"
@@ -19,7 +21,7 @@
             </a>
 
             <div class="min-w-0 flex-1">
-                <h1 class="font-bold text-sm sm:text-base text-slate-100 leading-tight truncate">{{ \App\Support\Branding::appName() }}</h1>
+                <h1 class="font-bold text-sm sm:text-base text-slate-100 leading-tight truncate">{{ \App\Support\Branding::appName() }}@if ($outletName)<span class="font-semibold text-slate-400"> · {{ $outletName }}</span>@endif</h1>
                 @if ($shift)
                     <a href="{{ route('shifts.show', $shift) }}" wire:navigate class="block text-[11px] text-slate-400 hover:text-slate-200 truncate">
                         <span class="font-mono">{{ $shift->number }}</span>
@@ -69,9 +71,22 @@
                     <span class="hidden lg:inline">Riwayat</span>
                 </a>
 
+                <div class="hidden md:block"><livewire:layout.outlet-switcher /></div>
                 <x-theme-toggle />
             </div>
         </div>
+
+        @if ($this->outletLocked)
+            <div class="px-4 py-1.5 bg-amber-500/10 border-t border-amber-500/30 text-[11px] text-amber-300 flex items-center gap-2">
+                <i data-lucide="lock" class="w-3.5 h-3.5 shrink-0"></i>
+                <span>Outlet {{ $outletName ?? 'ini' }} terkunci oleh batas paket, jadi tidak bisa menerima transaksi baru. Pindah ke outlet lain atau hubungi pemilik toko.</span>
+            </div>
+        @elseif ($otherOutletShift)
+            <div class="px-4 py-1.5 bg-amber-500/10 border-t border-amber-500/30 text-[11px] text-amber-300 flex items-center gap-2">
+                <i data-lucide="alert-triangle" class="w-3.5 h-3.5 shrink-0"></i>
+                <span>Shift Anda masih terbuka di outlet {{ $otherOutletShift->name }}. Pindah ke outlet itu atau tutup shift tersebut sebelum berjualan di sini.</span>
+            </div>
+        @endif
 
         <div x-show="!online" x-cloak class="px-4 py-1.5 bg-amber-500/10 border-t border-amber-500/30 text-[11px] text-amber-300 flex items-center gap-2">
             <i data-lucide="wifi-off" class="w-3.5 h-3.5 shrink-0"></i>

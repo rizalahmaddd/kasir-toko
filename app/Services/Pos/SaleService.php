@@ -11,11 +11,14 @@ use App\Events\SaleVoided;
 use App\Models\CashMovement;
 use App\Models\CashShift;
 use App\Models\Customer;
+use App\Models\Outlet;
 use App\Models\Product;
+use App\Models\ProductOutletPrice;
 use App\Models\Sale;
 use App\Models\SalePayment;
 use App\Models\User;
 use App\Services\DocumentNumberGenerator;
+use App\Support\CurrentOutlet;
 use App\Support\NumberFormatter;
 use App\Support\PosSettings;
 use App\Support\TenantRule;
@@ -58,6 +61,13 @@ class SaleService
             throw new PosException('Shift kasir belum dibuka. Buka shift dulu sebelum menerima pembayaran.', 'no_shift');
         }
 
+        $this->ensureSameOutlet($shift, $data['outlet_id'] ?? null);
+
+        // Transaksi dari antrean offline sudah terjadi di dunia nyata, jadi tetap diterima walau outletnya kini terkunci.
+        if (! ($data['offline'] ?? false)) {
+            app(CurrentOutlet::class)->ensureOperational($shift->outlet_id);
+        }
+
         $hasDiscount = (float) ($data['discount_value'] ?? 0) > 0
             || collect($data['items'])->contains(fn (array $item) => (int) ($item['discount'] ?? 0) > 0);
 
@@ -71,7 +81,8 @@ class SaleService
             return DB::transaction(function () use ($cashier, $shift, $customer, $data) {
                 $this->lockOpenShift($shift->id);
 
-                return $this->storeSale($cashier, $shift->id, $customer, $data);
+                // Pajak, metode bayar, dan harga dibaca untuk outlet shift, bukan outlet yang kebetulan aktif.
+                return app(CurrentOutlet::class)->run($shift->outlet_id, fn () => $this->storeSale($cashier, $shift, $customer, $data));
             });
         } catch (UniqueConstraintViolationException $exception) {
             // Dua request dengan client_uuid sama lolos cek di atas bersamaan; yang kalah memakai hasil yang menang.
@@ -88,10 +99,16 @@ class SaleService
     /**
      * @param  array<string, mixed>  $data
      */
-    private function storeSale(User $cashier, int $shiftId, ?Customer $customer, array $data): Sale
+    private function storeSale(User $cashier, CashShift $shift, ?Customer $customer, array $data): Sale
     {
-        $productIds = collect($data['items'])->pluck('product_id')->unique()->values();
-        $products = Product::query()->whereIn('id', $productIds)->lockForUpdate()->get()->keyBy('id');
+        $shiftId = $shift->id;
+        $outletId = (int) $shift->outlet_id;
+        $outlet = Outlet::query()->findOrFail($outletId);
+        $productIds = collect($data['items'])->pluck('product_id')->unique()->sort()->values();
+        $products = Product::query()->whereIn('id', $productIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
+        $stocks = $this->stock->lockStocks($products->keys(), $outletId);
+        $prices = ProductOutletPrice::query()->where('outlet_id', $outletId)->whereIn('product_id', $productIds)->pluck('price', 'product_id');
+        $priceOf = fn (Product $product): int => (int) ($prices[$product->id] ?? $product->price);
 
         $priceChanges = [];
         $unavailable = [];
@@ -104,8 +121,8 @@ class SaleService
                 continue;
             }
 
-            if ((int) $item['price'] !== $product->price) {
-                $priceChanges[$product->id] = ['price' => $product->price, 'name' => $product->name];
+            if ((int) $item['price'] !== $priceOf($product)) {
+                $priceChanges[$product->id] = ['price' => $priceOf($product), 'name' => $product->name];
             }
         }
 
@@ -125,17 +142,19 @@ class SaleService
             foreach ($needed as $productId => $quantity) {
                 $product = $products->get($productId);
 
-                if ($product->track_stock && round((float) $product->stock - $quantity, 3) < 0) {
-                    $left = NumberFormatter::quantity(max(0, (float) $product->stock));
+                $available = (float) ($stocks->get($productId)?->stock ?? 0);
 
-                    throw new PosException("Stok {$product->name} tidak cukup (tersisa {$left} {$product->unit}).", 'insufficient_stock', ['stock' => [$product->id => (float) $product->stock]]);
+                if ($product->track_stock && round($available - $quantity, 3) < 0) {
+                    $left = NumberFormatter::quantity(max(0, $available));
+
+                    throw new PosException("Stok {$product->name} tidak cukup (tersisa {$left} {$product->unit}).", 'insufficient_stock', ['stock' => [$product->id => $available]]);
                 }
             }
         }
 
         $taxRate = PosSettings::taxRate();
         $lines = collect($data['items'])->map(fn (array $item) => [
-            'price' => $products->get($item['product_id'])->price,
+            'price' => $priceOf($products->get($item['product_id'])),
             'quantity' => (float) $item['quantity'],
             'discount' => (int) ($item['discount'] ?? 0),
         ])->all();
@@ -160,7 +179,8 @@ class SaleService
 
         $now = now();
         $sale = Sale::create([
-            'number' => $this->numbers->next('TRX', 6),
+            'outlet_id' => $outletId,
+            'number' => $this->numbers->next('TRX', 6, null, $outlet),
             'client_uuid' => $data['client_uuid'],
             'cash_shift_id' => $shiftId,
             'user_id' => $cashier->id,
@@ -192,7 +212,7 @@ class SaleService
                 'sku' => $product->sku,
                 'unit' => $product->unit,
                 'quantity' => $quantity,
-                'price' => $product->price,
+                'price' => $priceOf($product),
                 'cost_price' => $product->cost_price,
                 'discount_amount' => $line['discount'],
                 'total' => $line['total'],
@@ -200,12 +220,13 @@ class SaleService
             ]);
 
             if ($product->track_stock) {
-                $this->stock->move($product, StockMovementType::Sale, -$quantity, $cashier, $sale, $sale->number);
+                $this->stock->move($product, StockMovementType::Sale, -$quantity, $cashier, $sale, $sale->number, null, $outletId);
             }
         }
 
         foreach ($payments['rows'] as $payment) {
             $sale->payments()->create([
+                'outlet_id' => $outletId,
                 'cash_shift_id' => $shiftId,
                 'user_id' => $cashier->id,
                 'kind' => SalePayment::KIND_SALE,
@@ -287,6 +308,8 @@ class SaleService
     {
         return [
             'client_uuid' => ['required', 'uuid'],
+            'outlet_id' => ['nullable', 'integer'],
+            'offline' => ['nullable', 'boolean'],
             'customer_id' => ['nullable', 'integer', TenantRule::exists('customers', 'id')->whereNull('deleted_at')],
             'items' => ['required', 'array', 'min:1', 'max:300'],
             'items.*.product_id' => ['required', 'integer'],
@@ -373,18 +396,19 @@ class SaleService
             }
 
             $productIds = $locked->items()->whereNotNull('product_id')->pluck('product_id');
-            $products = Product::withTrashed()->whereIn('id', $productIds)->lockForUpdate()->get()->keyBy('id');
+            $products = Product::withTrashed()->whereIn('id', $productIds)->orderBy('id')->lockForUpdate()->get()->keyBy('id');
 
             foreach ($locked->items as $item) {
                 $product = $products->get($item->product_id);
 
                 if ($product && $product->track_stock) {
-                    $this->stock->move($product, StockMovementType::SaleVoid, (float) $item->quantity, $user, $locked, "Batal {$locked->number}");
+                    $this->stock->move($product, StockMovementType::SaleVoid, (float) $item->quantity, $user, $locked, "Batal {$locked->number}", null, (int) $locked->outlet_id);
                 }
             }
 
             if ($refundShift) {
                 CashMovement::create([
+                    'outlet_id' => $refundShift->outlet_id,
                     'cash_shift_id' => $refundShift->id,
                     'user_id' => $user->id,
                     'type' => CashMovementType::Out,
@@ -410,6 +434,24 @@ class SaleService
 
             return $locked;
         });
+    }
+
+    /**
+     * Shift terbuka milik kasir harus di outlet yang sedang dipakai, dan outlet di payload (dari
+     * antrean offline) harus sama dengan outlet shift; selain itu uang dan stok masuk ke outlet yang salah.
+     *
+     * @throws PosException
+     */
+    private function ensureSameOutlet(CashShift $shift, mixed $payloadOutletId = null): void
+    {
+        $contextId = app(CurrentOutlet::class)->id();
+        $shiftOutletId = (int) $shift->outlet_id;
+
+        if (($payloadOutletId !== null && (int) $payloadOutletId !== $shiftOutletId) || ($contextId !== null && $contextId !== $shiftOutletId)) {
+            $name = Outlet::query()->whereKey($shiftOutletId)->value('name');
+
+            throw new PosException("Shift Anda terbuka di outlet {$name}, bukan di outlet ini. Pindah ke outlet {$name} atau tutup shift itu dulu.", 'outlet_mismatch');
+        }
     }
 
     /**
@@ -456,10 +498,13 @@ class SaleService
             }
 
             if ($shift) {
+                $this->ensureSameOutlet($shift);
                 $this->lockOpenShift($shift->id);
             }
 
+            // Uang diterima di outlet penerima (shift kasir), bukan outlet tempat transaksi dibuat.
             $payment = $locked->payments()->create([
+                'outlet_id' => $shift?->outlet_id ?? app(CurrentOutlet::class)->idOrPrimary(),
                 'cash_shift_id' => $shift?->id,
                 'user_id' => $user->id,
                 'kind' => SalePayment::KIND_RECEIVABLE,

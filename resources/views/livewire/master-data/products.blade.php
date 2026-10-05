@@ -55,7 +55,8 @@
             <tbody class="divide-y divide-slate-800/60">
                 @foreach ($products as $product)
                     @php
-                        $margin = $product->price - $product->cost_price;
+                        $price = $product->effectivePrice();
+                        $margin = $price - $product->cost_price;
                     @endphp
                     <x-table.tr wire:key="product-{{ $product->id }}">
                         <x-table.td>
@@ -73,7 +74,10 @@
                         </x-table.td>
                         <x-table.td class="text-slate-400 hidden xl:table-cell">{{ $product->category?->name ?? '-' }}</x-table.td>
                         <x-table.td align="right" class="tabular-nums">
-                            <div class="font-semibold text-slate-100">{{ Num::currency($product->price) }}<span class="text-slate-400 font-normal">/{{ $product->unit }}</span></div>
+                            <div class="font-semibold text-slate-100">{{ Num::currency($price) }}<span class="text-slate-400 font-normal">/{{ $product->unit }}</span></div>
+                            @if ($product->hasOutletPrice())
+                                <div class="text-[11px] text-sky-400">Harga khusus outlet</div>
+                            @endif
                             @if ($product->cost_price > 0)
                                 <div @class(['text-[11px]', 'text-rose-400' => $margin < 0, 'text-slate-400' => $margin >= 0])>
                                     {{ $margin < 0 ? 'Rugi ' : 'Margin ' }}{{ Num::currency(abs($margin)) }}
@@ -84,12 +88,12 @@
                         <x-table.td align="right" class="tabular-nums whitespace-nowrap">
                             @if (! $product->track_stock)
                                 <span class="text-slate-400">Tidak dilacak</span>
-                            @elseif ((float) $product->stock <= 0)
-                                <x-badge color="rose">HABIS {{ Num::quantity($product->stock) }}</x-badge>
+                            @elseif ($product->outletStock() <= 0)
+                                <x-badge color="rose">HABIS {{ Num::quantity($product->outletStock()) }}</x-badge>
                             @elseif ($product->isLowStock())
-                                <x-badge color="amber">{{ Num::quantity($product->stock) }} {{ $product->unit }}</x-badge>
+                                <x-badge color="amber">{{ Num::quantity($product->outletStock()) }} {{ $product->unit }}</x-badge>
                             @else
-                                <span class="text-slate-200 font-semibold">{{ Num::quantity($product->stock) }}</span> <span class="text-slate-400">{{ $product->unit }}</span>
+                                <span class="text-slate-200 font-semibold">{{ Num::quantity($product->outletStock()) }}</span> <span class="text-slate-400">{{ $product->unit }}</span>
                             @endif
                         </x-table.td>
                         <x-table.td>
@@ -221,6 +225,25 @@
                                 ? `Harga jual di bawah modal (rugi Rp${new Intl.NumberFormat('id-ID').format(Number(cost) - Number(price))} per unit).`
                                 : `Margin Rp${new Intl.NumberFormat('id-ID').format(Number(price) - Number(cost))} (${Math.round((Number(price) - Number(cost)) / Number(price) * 100)}% dari harga jual).`"></p>
                         <p class="text-[11px] text-slate-400">HPP dipakai untuk menghitung laba kotor di laporan; ikut diperbarui otomatis saat mencatat stok masuk dengan harga beli.</p>
+
+                        @if (($outletChoices = $this->outletChoices())->isNotEmpty())
+                            <details class="group rounded-lg border border-slate-800/80 bg-slate-950/40" @if (collect($outletPrices)->filter()->isNotEmpty() || $errors->has('outletPrices.*')) open @endif>
+                                <summary class="min-h-[44px] px-3 flex items-center justify-between cursor-pointer text-xs font-semibold text-slate-200">
+                                    <span>Harga per outlet</span>
+                                    <span class="text-[11px] font-normal text-slate-400">Opsional</span>
+                                </summary>
+                                <div class="px-3 pb-3 space-y-2.5">
+                                    <p class="text-[11px] text-slate-400">Harga jual di atas berlaku untuk semua outlet. Isi harga di bawah hanya untuk outlet yang harganya berbeda; kosongkan untuk mengikuti harga bawaan.</p>
+                                    @foreach ($outletChoices as $choice)
+                                        <div wire:key="outlet-price-{{ $choice->id }}" class="grid grid-cols-[minmax(0,1fr)_9rem] items-center gap-3">
+                                            <x-input-label :for="'outlet-price-'.$choice->id" :value="$choice->name" class="!mb-0 truncate" />
+                                            <x-text-input wire:model="outletPrices.{{ $choice->id }}" :id="'outlet-price-'.$choice->id" inputmode="numeric" class="w-full font-mono text-right" placeholder="Ikuti bawaan" />
+                                        </div>
+                                        <x-input-error :messages="$errors->get('outletPrices.'.$choice->id)" />
+                                    @endforeach
+                                </div>
+                            </details>
+                        @endif
                     </div>
 
                     <div class="space-y-3.5 bg-slate-950/40 p-4 rounded-xl border border-slate-800/60">
@@ -244,6 +267,24 @@
                                     <x-input-error :messages="$errors->get('min_stock')" class="mt-1.5" />
                                 </div>
                             </div>
+
+                            @if (($outletChoices = $this->outletChoices())->isNotEmpty())
+                                <details class="group rounded-lg border border-slate-800/80 bg-slate-950/40" @if (collect($outletMinStocks)->filter()->isNotEmpty()) open @endif>
+                                    <summary class="min-h-[44px] px-3 flex items-center justify-between cursor-pointer text-xs font-semibold text-slate-200">
+                                        <span>Stok minimum per outlet</span>
+                                        <span class="text-[11px] font-normal text-slate-400">Opsional</span>
+                                    </summary>
+                                    <div class="px-3 pb-3 space-y-2.5">
+                                        @foreach ($outletChoices as $choice)
+                                            <div wire:key="outlet-min-{{ $choice->id }}" class="grid grid-cols-[minmax(0,1fr)_9rem] items-center gap-3">
+                                                <x-input-label :for="'outlet-min-'.$choice->id" :value="$choice->name" class="!mb-0 truncate" />
+                                                <x-text-input wire:model="outletMinStocks.{{ $choice->id }}" :id="'outlet-min-'.$choice->id" inputmode="decimal" class="w-full font-mono text-right" placeholder="Ikuti bawaan" />
+                                            </div>
+                                            <x-input-error :messages="$errors->get('outletMinStocks.'.$choice->id)" />
+                                        @endforeach
+                                    </div>
+                                </details>
+                            @endif
                         @endif
 
                         <x-checkbox-card wire:model="is_active" label="Dijual di kasir" description="Produk nonaktif tetap tersimpan beserta riwayat penjualannya." />

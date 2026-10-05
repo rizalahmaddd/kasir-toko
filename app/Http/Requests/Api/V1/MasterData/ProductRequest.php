@@ -41,6 +41,9 @@ class ProductRequest extends FormRequest
             'stock' => ['nullable', 'numeric', 'min:0', 'max:99999999'],
             'min_stock' => ['nullable', 'numeric', 'min:0', 'max:99999999'],
             'is_active' => ['boolean'],
+            'outlet_prices' => ['nullable', 'array', 'max:50'],
+            'outlet_prices.*.outlet_id' => ['required', 'integer', TenantRule::exists('outlets', 'id')],
+            'outlet_prices.*.price' => ['nullable', 'integer', 'min:0', 'max:999999999999'],
         ];
     }
 

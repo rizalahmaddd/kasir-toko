@@ -7,6 +7,7 @@ use App\Http\Requests\Api\V1\Pos\HoldOrderRequest;
 use App\Http\Resources\V1\Pos\HeldOrderResource;
 use App\Models\Customer;
 use App\Models\HeldOrder;
+use App\Support\CurrentOutlet;
 use App\Support\OpenApi\Attributes\ApiResponse;
 use App\Support\OpenApi\Attributes\ApiTag;
 use Illuminate\Http\Request;
@@ -14,7 +15,7 @@ use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
 use Illuminate\Validation\ValidationException;
 
-#[ApiTag('Transaksi Tertunda', 'Kasir & Penjualan', 'Keranjang yang disimpan sementara (maks. 30 per akun). Hanya milik akun sendiri yang terlihat.')]
+#[ApiTag('Transaksi Tertunda', 'Kasir & Penjualan', 'Keranjang yang disimpan sementara (maks. 30 per akun per outlet). Hanya milik akun sendiri di outlet yang sedang dipakai yang terlihat.')]
 class HeldOrderController extends Controller
 {
     private const MAX_PER_USER = 30;
@@ -26,7 +27,7 @@ class HeldOrderController extends Controller
     public function index(Request $request): AnonymousResourceCollection
     {
         return HeldOrderResource::collection(
-            HeldOrder::query()->where('user_id', $request->user()->id)->latest()->get(),
+            HeldOrder::query()->where('user_id', $request->user()->id)->forOutlet(app(CurrentOutlet::class)->id())->latest()->get(),
         );
     }
 
@@ -45,7 +46,7 @@ class HeldOrderController extends Controller
             throw ValidationException::withMessages(['cart' => 'Keranjang terlalu besar untuk ditunda.']);
         }
 
-        $count = HeldOrder::query()->where('user_id', $userId)->count();
+        $count = HeldOrder::query()->where('user_id', $userId)->forOutlet(app(CurrentOutlet::class)->id())->count();
 
         if ($count >= self::MAX_PER_USER) {
             throw ValidationException::withMessages(['message' => 'Transaksi tertunda sudah 30. Selesaikan atau hapus sebagian dulu.']);
@@ -74,7 +75,7 @@ class HeldOrderController extends Controller
      */
     public function resume(Request $request, int $heldOrder): HeldOrderResource
     {
-        $order = HeldOrder::query()->where('user_id', $request->user()->id)->findOrFail($heldOrder);
+        $order = HeldOrder::query()->where('user_id', $request->user()->id)->forOutlet(app(CurrentOutlet::class)->id())->findOrFail($heldOrder);
         $order->delete();
 
         $resource = new HeldOrderResource($order);
@@ -88,7 +89,7 @@ class HeldOrderController extends Controller
      */
     public function destroy(Request $request, int $heldOrder): Response
     {
-        HeldOrder::query()->where('user_id', $request->user()->id)->whereKey($heldOrder)->delete();
+        HeldOrder::query()->where('user_id', $request->user()->id)->forOutlet(app(CurrentOutlet::class)->id())->whereKey($heldOrder)->delete();
 
         return response()->noContent();
     }

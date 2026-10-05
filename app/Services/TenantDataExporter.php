@@ -6,12 +6,16 @@ use App\Models\CashMovement;
 use App\Models\CashShift;
 use App\Models\Category;
 use App\Models\Customer;
+use App\Models\Outlet;
 use App\Models\Product;
+use App\Models\ProductOutletPrice;
+use App\Models\ProductStock;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\SalePayment;
 use App\Models\Setting;
 use App\Models\StockMovement;
+use App\Models\StockTransfer;
 use App\Models\User;
 use App\Support\CurrentTenant;
 use BackedEnum;
@@ -108,12 +112,12 @@ class TenantDataExporter
             ],
             'transaksi' => [
                 'label' => 'Transaksi',
-                'headers' => ['ID', 'Nomor', 'Waktu', 'Status', 'Shift ID', 'Kasir', 'Pelanggan ID', 'Pelanggan', 'Subtotal', 'Diskon', 'Pajak (%)', 'Pajak', 'Total', 'Dibayar', 'Tunai Diterima', 'Kembalian', 'Sisa Tagihan', 'Catatan', 'Dibatalkan', 'Alasan Batal'],
+                'headers' => ['ID', 'Nomor', 'Waktu', 'Status', 'Shift ID', 'Kasir', 'Pelanggan ID', 'Pelanggan', 'Subtotal', 'Diskon', 'Pajak (%)', 'Pajak', 'Total', 'Dibayar', 'Tunai Diterima', 'Kembalian', 'Sisa Tagihan', 'Catatan', 'Dibatalkan', 'Alasan Batal', 'Outlet'],
                 'count' => fn () => Sale::query()->count(),
-                'rows' => fn () => Sale::query()->with(['cashier', 'customer' => fn ($q) => $q->withTrashed()])->orderBy('id')->lazy()->map(fn (Sale $s) => [
+                'rows' => fn () => Sale::query()->with(['cashier', 'outlet', 'customer' => fn ($q) => $q->withTrashed()])->orderBy('id')->lazy()->map(fn (Sale $s) => [
                     $s->id, $s->number, $s->sold_at, $s->status, $s->cash_shift_id, $s->cashier?->name, $s->customer_id, $s->customer?->name,
                     $s->subtotal, $s->discount_amount, $s->tax_rate, $s->tax_amount, $s->total, $s->paid_amount, $s->cash_received,
-                    $s->change_amount, $s->due_amount, $s->note, $s->voided_at, $s->void_reason,
+                    $s->change_amount, $s->due_amount, $s->note, $s->voided_at, $s->void_reason, $s->outlet?->name,
                 ]),
             ],
             'transaksi_item' => [
@@ -127,37 +131,61 @@ class TenantDataExporter
             ],
             'pembayaran' => [
                 'label' => 'Pembayaran',
-                'headers' => ['ID', 'Transaksi ID', 'Shift ID', 'Jenis', 'Metode', 'Jumlah', 'Referensi', 'Waktu', 'Kasir'],
+                'headers' => ['ID', 'Transaksi ID', 'Shift ID', 'Jenis', 'Metode', 'Jumlah', 'Referensi', 'Waktu', 'Kasir', 'Outlet Penerima'],
                 'count' => fn () => SalePayment::query()->count(),
-                'rows' => fn () => SalePayment::query()->with('user')->orderBy('id')->lazy()->map(fn (SalePayment $p) => [
-                    $p->id, $p->sale_id, $p->cash_shift_id, $p->kind, $p->method, $p->amount, $p->reference, $p->paid_at, $p->user?->name,
+                'rows' => fn () => SalePayment::query()->with(['user', 'outlet'])->orderBy('id')->lazy()->map(fn (SalePayment $p) => [
+                    $p->id, $p->sale_id, $p->cash_shift_id, $p->kind, $p->method, $p->amount, $p->reference, $p->paid_at, $p->user?->name, $p->outlet?->name,
                 ]),
             ],
             'shift' => [
                 'label' => 'Shift kasir',
-                'headers' => ['ID', 'Nomor', 'Kasir', 'Dibuka', 'Kas Awal', 'Ditutup', 'Ditutup Oleh', 'Kas Seharusnya', 'Kas Dihitung', 'Selisih', 'Catatan'],
+                'headers' => ['ID', 'Nomor', 'Kasir', 'Dibuka', 'Kas Awal', 'Ditutup', 'Ditutup Oleh', 'Kas Seharusnya', 'Kas Dihitung', 'Selisih', 'Catatan', 'Outlet'],
                 'count' => fn () => CashShift::query()->count(),
-                'rows' => fn () => CashShift::query()->with(['user', 'closer'])->orderBy('id')->lazy()->map(fn (CashShift $s) => [
+                'rows' => fn () => CashShift::query()->with(['user', 'closer', 'outlet'])->orderBy('id')->lazy()->map(fn (CashShift $s) => [
                     $s->id, $s->number, $s->user?->name, $s->opened_at, $s->opening_cash, $s->closed_at, $s->closer?->name,
-                    $s->expected_cash, $s->counted_cash, $s->cash_difference, $s->closing_note,
+                    $s->expected_cash, $s->counted_cash, $s->cash_difference, $s->closing_note, $s->outlet?->name,
                 ]),
             ],
             'kas_masuk_keluar' => [
                 'label' => 'Kas masuk/keluar',
-                'headers' => ['ID', 'Shift ID', 'Jenis', 'Jumlah', 'Alasan', 'Waktu', 'Oleh'],
+                'headers' => ['ID', 'Shift ID', 'Jenis', 'Jumlah', 'Alasan', 'Waktu', 'Oleh', 'Outlet'],
                 'count' => fn () => CashMovement::query()->count(),
-                'rows' => fn () => CashMovement::query()->with('user')->orderBy('id')->lazy()->map(fn (CashMovement $m) => [
-                    $m->id, $m->cash_shift_id, $m->type, $m->amount, $m->reason, $m->created_at, $m->user?->name,
+                'rows' => fn () => CashMovement::query()->with(['user', 'outlet'])->orderBy('id')->lazy()->map(fn (CashMovement $m) => [
+                    $m->id, $m->cash_shift_id, $m->type, $m->amount, $m->reason, $m->created_at, $m->user?->name, $m->outlet?->name,
                 ]),
             ],
             'mutasi_stok' => [
                 'label' => 'Mutasi stok',
-                'headers' => ['ID', 'Produk ID', 'Produk', 'Jenis', 'Jumlah', 'Stok Sebelum', 'Stok Sesudah', 'Biaya Satuan', 'Catatan', 'Waktu', 'Oleh'],
+                'headers' => ['ID', 'Produk ID', 'Produk', 'Jenis', 'Jumlah', 'Stok Sebelum', 'Stok Sesudah', 'Biaya Satuan', 'Catatan', 'Waktu', 'Oleh', 'Outlet'],
                 'count' => fn () => StockMovement::query()->count(),
-                'rows' => fn () => StockMovement::query()->with(['product' => fn ($q) => $q->withTrashed(), 'user'])->orderBy('id')->lazy()->map(fn (StockMovement $m) => [
+                'rows' => fn () => StockMovement::query()->with(['product' => fn ($q) => $q->withTrashed(), 'user', 'outlet'])->orderBy('id')->lazy()->map(fn (StockMovement $m) => [
                     $m->id, $m->product_id, $m->product?->name, $m->type, $m->quantity, $m->stock_before, $m->stock_after, $m->unit_cost,
-                    $m->note, $m->created_at, $m->user?->name,
+                    $m->note, $m->created_at, $m->user?->name, $m->outlet?->name,
                 ]),
+            ],
+            'outlet' => [
+                'label' => 'Outlet',
+                'headers' => ['ID', 'Kode', 'Nama', 'Alamat', 'Telepon', 'Utama', 'Aktif', 'Dibuat'],
+                'count' => fn () => Outlet::query()->count(),
+                'rows' => fn () => Outlet::query()->orderBy('id')->lazy()->map(fn (Outlet $o) => [$o->id, $o->code, $o->name, $o->address, $o->phone, $o->is_primary, $o->is_active, $o->created_at]),
+            ],
+            'stok_outlet' => [
+                'label' => 'Stok per outlet',
+                'headers' => ['Produk ID', 'Produk', 'Outlet', 'Stok', 'Stok Minimum'],
+                'count' => fn () => ProductStock::query()->count(),
+                'rows' => fn () => ProductStock::query()->with(['product', 'outlet'])->orderBy('id')->lazy()->map(fn (ProductStock $s) => [$s->product_id, $s->product?->name, $s->outlet?->name, $s->stock, $s->min_stock]),
+            ],
+            'harga_outlet' => [
+                'label' => 'Harga khusus outlet',
+                'headers' => ['Produk ID', 'Produk', 'Outlet', 'Harga Jual'],
+                'count' => fn () => ProductOutletPrice::query()->count(),
+                'rows' => fn () => ProductOutletPrice::query()->with(['product', 'outlet'])->orderBy('id')->lazy()->map(fn (ProductOutletPrice $p) => [$p->product_id, $p->product?->name, $p->outlet?->name, $p->price]),
+            ],
+            'transfer_stok' => [
+                'label' => 'Transfer stok',
+                'headers' => ['ID', 'Nomor', 'Dari', 'Ke', 'Status', 'Waktu', 'Catatan', 'Jumlah Produk'],
+                'count' => fn () => StockTransfer::query()->count(),
+                'rows' => fn () => StockTransfer::query()->with(['fromOutlet', 'toOutlet'])->withCount('items')->orderBy('id')->lazy()->map(fn (StockTransfer $t) => [$t->id, $t->number, $t->fromOutlet?->name, $t->toOutlet?->name, $t->status, $t->transferred_at, $t->note, $t->items_count]),
             ],
             'pengaturan' => [
                 'label' => 'Pengaturan toko',

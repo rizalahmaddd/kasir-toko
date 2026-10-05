@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\PrintController;
 use App\Livewire\Inventory\StockIndex;
+use App\Livewire\Inventory\StockTransfers;
 use App\Livewire\MasterData\Categories;
 use App\Livewire\MasterData\Customers;
 use App\Livewire\MasterData\CustomerShow;
@@ -20,4 +21,5 @@ Route::middleware(['auth', 'verified', 'can:view-master-data'])->prefix('master-
 
 Route::middleware(['auth', 'verified', 'can:view-master-data'])->prefix('stok')->name('inventory.')->group(function () {
     Route::get('/', StockIndex::class)->name('stock');
+    Route::get('transfer', StockTransfers::class)->middleware('can:inventory.transfer')->name('transfers');
 });

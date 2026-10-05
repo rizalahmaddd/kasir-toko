@@ -9,8 +9,10 @@ use App\Http\Resources\V1\Inventory\StockMovementResource;
 use App\Http\Resources\V1\Inventory\StockSummaryResource;
 use App\Http\Resources\V1\MasterData\ProductResource;
 use App\Models\Product;
+use App\Models\ProductStock;
 use App\Models\StockMovement;
 use App\Services\Pos\StockService;
+use App\Support\CurrentOutlet;
 use App\Support\OpenApi\Attributes\ApiQuery;
 use App\Support\OpenApi\Attributes\ApiResponse;
 use App\Support\OpenApi\Attributes\ApiTag;
@@ -26,7 +28,7 @@ class StockController extends Controller
     /**
      * Posisi stok.
      *
-     * Tanpa `level` hanya produk aktif yang tampil.
+     * Stok milik outlet yang sedang dipakai (header `X-Outlet-Id`). Tanpa `level` hanya produk aktif yang tampil.
      */
     #[ApiQuery('search', description: 'Cari nama, SKU, atau barcode.')]
     #[ApiQuery('level', description: '`low` stok menipis (masih ada), `out` habis/minus.', enum: ['low', 'out'])]
@@ -38,11 +40,12 @@ class StockController extends Controller
         $level = $request->query('level');
 
         $records = Product::query()
+            ->withOutletData()
             ->with('category')
             ->where('track_stock', true)
             ->search($request->query('search'))
-            ->when($level === 'low', fn (Builder $query) => $query->lowStock()->where('stock', '>', 0))
-            ->when($level === 'out', fn (Builder $query) => $query->where('stock', '<=', 0))
+            ->when($level === 'low', fn (Builder $query) => $query->lowStock()->whereOutletStock('>', 0))
+            ->when($level === 'out', fn (Builder $query) => $query->outOfStock())
             ->when(! in_array($level, ['low', 'out'], true), fn (Builder $query) => $query->where('is_active', true))
             ->orderBy('name')
             ->paginate($this->perPage($request));
@@ -58,12 +61,20 @@ class StockController extends Controller
         Gate::authorize('view-master-data');
 
         $tracked = Product::query()->where('track_stock', true)->where('is_active', true);
+        $value = ProductStock::query()
+            ->join('products', 'products.id', '=', 'product_stocks.product_id')
+            ->where('product_stocks.outlet_id', app(CurrentOutlet::class)->idOrPrimary() ?? 0)
+            ->where('product_stocks.stock', '>', 0)
+            ->where('products.track_stock', true)
+            ->where('products.is_active', true)
+            ->whereNull('products.deleted_at')
+            ->sum(DB::raw('product_stocks.stock * products.cost_price'));
 
         return new StockSummaryResource([
             'tracked' => (clone $tracked)->count(),
-            'low' => (clone $tracked)->lowStock()->where('stock', '>', 0)->count(),
-            'out' => (clone $tracked)->where('stock', '<=', 0)->count(),
-            'value' => (int) (clone $tracked)->where('stock', '>', 0)->sum(DB::raw('stock * cost_price')),
+            'low' => (clone $tracked)->lowStock()->whereOutletStock('>', 0)->count(),
+            'out' => (clone $tracked)->outOfStock()->count(),
+            'value' => (int) $value,
         ]);
     }
 
@@ -73,7 +84,8 @@ class StockController extends Controller
      * Terbaru dulu.
      */
     #[ApiQuery('product_id', 'integer', 'Mutasi satu produk saja.')]
-    #[ApiQuery('type', description: 'Jenis mutasi.', enum: ['sale', 'sale_void', 'stock_in', 'stock_out', 'opname', 'initial'])]
+    #[ApiQuery('type', description: 'Jenis mutasi.', enum: ['sale', 'sale_void', 'stock_in', 'stock_out', 'opname', 'initial', 'transfer_out', 'transfer_in'])]
+    #[ApiQuery('outlet_id', description: 'Id outlet atau `all`. Default outlet aktif; outlet lain dan `all` butuh izin `reports.all-outlets`.')]
     #[ApiQuery('search', description: 'Cari produk (diabaikan bila `product_id` diisi).')]
     #[ApiResponse(StockMovementResource::class, paginated: true)]
     public function movements(Request $request): AnonymousResourceCollection
@@ -85,6 +97,7 @@ class StockController extends Controller
 
         $records = StockMovement::query()
             ->with(['product', 'user'])
+            ->forOutlet($this->outletFilterId($request))
             ->when($productId, fn (Builder $query) => $query->where('product_id', $productId))
             ->when($type, fn (Builder $query) => $query->where('type', $type->value))
             ->when(! $productId && $request->filled('search'), fn (Builder $query) => $query->whereHas('product', fn (Builder $query) => $query->search($request->query('search'))))
@@ -99,7 +112,8 @@ class StockController extends Controller
      *
      * `stock_in` menambah (dengan `unit_cost`, HPP dihitung ulang rata-rata tertimbang),
      * `stock_out` mengurangi (wajib `note`), `opname` mengisi `quantity` dengan hasil hitung fisik
-     * dan sistem mencatat selisihnya.
+     * dan sistem mencatat selisihnya. Semuanya berlaku di outlet yang sedang dipakai; outlet yang
+     * terkunci batas paket ditolak dengan 423 `outlet_locked`.
      */
     #[ApiResponse(StockMovementResource::class, status: 201)]
     public function adjust(StockAdjustmentRequest $request, StockService $stock): StockMovementResource

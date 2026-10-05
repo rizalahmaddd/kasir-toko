@@ -19,6 +19,7 @@ use App\Models\Product;
 use App\Models\Setting;
 use App\Services\DocumentNumberGenerator;
 use App\Services\Pos\SaleService;
+use App\Support\CurrentOutlet;
 use App\Support\OpenApi\Attributes\ApiQuery;
 use App\Support\OpenApi\Attributes\ApiResponse;
 use App\Support\OpenApi\Attributes\ApiTag;
@@ -98,8 +99,16 @@ class CashierController extends Controller
     public function config(Request $request): PosConfigResource
     {
         $user = $request->user();
+        $outlets = app(CurrentOutlet::class);
+        $outlet = $outlets->get();
+        $shift = $user->openShift();
 
         return new PosConfigResource([
+            'outlet_id' => $outlet?->id,
+            'outlet_name' => $outlet?->name,
+            'is_multi_outlet' => $outlets->isMultiOutlet(),
+            'outlet_locked' => $outlet !== null && ! $outlet->isOperational(),
+            'shift_outlet_id' => $shift?->outlet_id,
             'tax_rate' => PosSettings::taxRate(),
             'tax_label' => PosSettings::taxLabel(),
             'allow_negative_stock' => PosSettings::allowNegativeStock(),
@@ -116,8 +125,8 @@ class CashierController extends Controller
                 'icon' => $method->icon(),
             ], PosSettings::paymentMethods()),
             'qris_enabled' => PosSettings::qrisPayload() !== null,
-            'has_open_shift' => $user->openShift() !== null,
-            'held_orders_count' => HeldOrder::query()->where('user_id', $user->id)->count(),
+            'has_open_shift' => $shift !== null,
+            'held_orders_count' => HeldOrder::query()->where('user_id', $user->id)->forOutlet($outlets->id())->count(),
         ]);
     }
 
@@ -156,11 +165,12 @@ class CashierController extends Controller
             : null;
 
         $records = Product::query()
+            ->withOutletData()
             ->with('category')
             ->where('is_active', true)
             ->search($request->query('search'))
             ->when($request->integer('category_id'), fn (Builder $query, int $categoryId) => $query->where('category_id', $categoryId))
-            ->when($ids !== null, fn (Builder $query) => $query->whereIn('id', $ids))
+            ->when($ids !== null, fn (Builder $query) => $query->whereIn('products.id', $ids))
             ->orderBy('name')
             ->paginate($ids !== null ? 300 : $this->perPage($request, 48));
 
@@ -177,8 +187,8 @@ class CashierController extends Controller
     {
         $code = trim($request->validate(['code' => ['required', 'string', 'max:64']])['code']);
 
-        $product = Product::query()->with('category')->where('is_active', true)->where('barcode', $code)->first()
-            ?? Product::query()->with('category')->where('is_active', true)->where('sku', $code)->firstOrFail();
+        $product = Product::query()->withOutletData()->with('category')->where('is_active', true)->where('barcode', $code)->first()
+            ?? Product::query()->withOutletData()->with('category')->where('is_active', true)->where('sku', $code)->firstOrFail();
 
         return new ProductResource($product);
     }
@@ -264,9 +274,14 @@ class CashierController extends Controller
      * koneksi putus) mengembalikan transaksi yang sudah tersimpan dengan status 200, bukan transaksi
      * baru (201). Pembayaran kurang dicatat sebagai kasbon bila diizinkan dan pelanggan dipilih.
      *
+     * Transaksi masuk ke outlet shift yang sedang terbuka. Header `X-Outlet-Id` (dan `outlet_id` di
+     * body, dikirim antrean offline) harus sama dengan outlet shift; selain itu 422 `outlet_mismatch`.
+     * Outlet yang terkunci batas paket menolak checkout online dengan 423 `outlet_locked`; kirim
+     * `offline: true` untuk transaksi dari antrean offline yang sudah terjadi, supaya tetap diterima.
+     *
      * Penolakan bisnis dikembalikan 422 dengan `reason`: `no_shift`, `forbidden_discount`,
      * `unavailable` (context.product_ids), `price_changed` (context.prices), `insufficient_stock`
-     * (context.stock), `total_mismatch`, `underpaid`, `credit_needs_customer`, `overpaid_non_cash`.
+     * (context.stock), `total_mismatch`, `underpaid`, `credit_needs_customer`, `overpaid_non_cash`, `outlet_mismatch`.
      */
     #[ApiResponse(SaleDetailResource::class, status: 201, description: 'Transaksi tersimpan (200 bila request ulang dengan client_uuid yang sama).')]
     public function checkout(CheckoutRequest $request, SaleService $sales): SaleDetailResource

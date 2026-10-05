@@ -15,6 +15,7 @@ use Spatie\Permission\Models\Role;
  * - feature: kunci Features yang harus menyala
  * - can: ability Gate, atau [ability, model] untuk policy
  * - superadmin: true bila hanya untuk Superadmin
+ * - multi_outlet: true bila hanya tampil di toko dengan lebih dari satu outlet
  * - mobile: true bila layak jadi tujuan di navigasi bawah mobile (maks. 4 yang lolos izin)
  */
 class Navigation
@@ -58,7 +59,8 @@ class Navigation
                         'children' => [
                             ['label' => 'Produk', 'icon' => 'package', 'route' => 'master-data.products', 'active' => 'master-data.products*', 'feature' => 'master-data.products', 'can' => 'view-master-data', 'mobile' => true, 'keywords' => 'barang item harga barcode sku'],
                             ['label' => 'Kategori', 'icon' => 'tags', 'route' => 'master-data.categories', 'active' => 'master-data.categories*', 'feature' => 'master-data.categories', 'can' => 'view-master-data', 'keywords' => 'kelompok jenis produk'],
-                            ['label' => 'Stok Barang', 'icon' => 'warehouse', 'route' => 'inventory.stock', 'active' => 'inventory.*', 'feature' => 'inventory.stock', 'can' => 'view-master-data', 'keywords' => 'stok masuk keluar opname gudang persediaan inventory'],
+                            ['label' => 'Stok Barang', 'icon' => 'warehouse', 'route' => 'inventory.stock', 'active' => 'inventory.stock', 'feature' => 'inventory.stock', 'can' => 'view-master-data', 'keywords' => 'stok masuk keluar opname gudang persediaan inventory'],
+                            ['label' => 'Transfer Stok', 'icon' => 'arrow-left-right', 'route' => 'inventory.transfers', 'active' => 'inventory.transfers*', 'feature' => 'inventory.transfer', 'can' => 'inventory.transfer', 'multi_outlet' => true, 'keywords' => 'pindah stok antar outlet cabang kirim barang'],
                             ['label' => 'Pelanggan', 'icon' => 'users', 'route' => 'master-data.customers', 'active' => 'master-data.customers*', 'feature' => 'master-data.customers', 'can' => 'view-master-data', 'keywords' => 'customer klien kontak member'],
                         ],
                     ],
@@ -84,6 +86,7 @@ class Navigation
                         'children' => [
                             ['label' => 'Profil Perusahaan', 'icon' => 'building-2', 'route' => 'settings.company-profile', 'feature' => 'settings.company-profile', 'can' => ['update', Setting::class], 'keywords' => 'profil perusahaan toko setting kop surat logo branding'],
                             ['label' => 'Pengaturan Kasir', 'icon' => 'sliders-horizontal', 'route' => 'settings.pos', 'feature' => 'settings.pos', 'can' => 'settings.pos.manage', 'keywords' => 'pajak ppn struk printer metode pembayaran qris kasbon stok minus'],
+                            ['label' => 'Outlet', 'icon' => 'store', 'route' => 'settings.outlets', 'feature' => 'settings.outlets', 'can' => 'outlets.view', 'keywords' => 'outlet cabang toko gerai lokasi akses pajak harga'],
                             ['label' => 'Layar Pelanggan', 'icon' => 'monitor-smartphone', 'route' => 'settings.customer-display', 'feature' => 'settings.customer-display', 'can' => 'settings.pos.manage', 'pro' => true, 'keywords' => 'customer display layar kedua monitor pembeli promo slideshow'],
                             ['label' => 'Peran & Perizinan', 'icon' => 'shield-alert', 'route' => 'settings.roles-and-permissions', 'active' => 'settings.roles-and-permissions*', 'feature' => 'settings.roles-and-permissions', 'can' => ['open', Role::class], 'keywords' => 'role permission peran perizinan hak akses user pengguna kasir'],
                             ['label' => 'Pengaturan Fitur', 'icon' => 'toggle-right', 'route' => 'settings.features', 'superadmin' => true, 'keywords' => 'fitur modul aktif nonaktif toggle'],
@@ -212,6 +215,10 @@ class Navigation
         }
 
         if (isset($link['feature']) && ! Features::enabled($link['feature'])) {
+            return false;
+        }
+
+        if (($link['multi_outlet'] ?? false) && ! app(CurrentOutlet::class)->isMultiOutlet()) {
             return false;
         }
 

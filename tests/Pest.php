@@ -1,8 +1,10 @@
 <?php
 
+use App\Models\Outlet;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Services\TenantProvisioner;
+use App\Support\CurrentOutlet;
 use App\Support\CurrentTenant;
 use Database\Seeders\DatabaseSeeder;
 use Database\Seeders\PermissionSeeder;
@@ -98,6 +100,28 @@ function apiActingAs(string $role): User
     Sanctum::actingAs($user);
 
     return $user;
+}
+
+/**
+ * Outlet tambahan di toko aktif tes; outlet utama sudah dibuat oleh TenantFactory.
+ *
+ * @param  array<string, mixed>  $attributes
+ */
+function makeOutlet(array $attributes = []): Outlet
+{
+    $outlet = Outlet::factory()->create($attributes);
+
+    // Akses dibaca sekali per request; di tes yang sudah login, outlet baru harus ikut terbaca.
+    if ($user = auth()->user()) {
+        app(CurrentOutlet::class)->loadAccess($user);
+    }
+
+    return $outlet;
+}
+
+function primaryOutlet(): Outlet
+{
+    return Outlet::query()->where('is_primary', true)->firstOrFail();
 }
 
 function actingAsAdmin(): User

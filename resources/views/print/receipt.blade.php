@@ -13,11 +13,14 @@
             <img src="{{ $logo }}" alt="" class="logo">
         @endif
         <div class="bold big">{{ \App\Support\Branding::companyName() }}</div>
-        @if (Setting::get('company_address'))
-            <div class="muted">{{ Setting::get('company_address') }}</div>
+        @if ($identity['name'])
+            <div class="bold">{{ $identity['name'] }}</div>
         @endif
-        @if (Setting::get('company_phone'))
-            <div class="muted">Telp {{ Setting::get('company_phone') }}</div>
+        @if ($identity['address'])
+            <div class="muted">{{ $identity['address'] }}</div>
+        @endif
+        @if ($identity['phone'])
+            <div class="muted">Telp {{ $identity['phone'] }}</div>
         @endif
         @if ($header)
             <div class="muted" style="white-space: pre-line">{{ $header }}</div>

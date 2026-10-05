@@ -6,15 +6,21 @@ use App\Enums\StockMovementType;
 use App\Livewire\Concerns\WithCrudActions;
 use App\Livewire\Concerns\WithRealtimeRefresh;
 use App\Models\Category;
+use App\Models\Outlet;
 use App\Models\Product;
+use App\Models\ProductOutletPrice;
+use App\Models\ProductStock;
 use App\Services\DocumentNumberGenerator;
+use App\Services\OutletService;
 use App\Services\Pos\StockService;
 use App\Services\ProductImportService;
+use App\Support\CurrentOutlet;
 use App\Support\CurrentTenant;
 use App\Support\NumberFormatter;
 use App\Support\PlanLimits;
 use App\Support\TenantRule;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Livewire\Attributes\Layout;
@@ -57,6 +63,20 @@ class Products extends Component
     public string $min_stock = '0';
 
     public bool $is_active = true;
+
+    /**
+     * Harga jual khusus outlet, diindeks id outlet; kosong berarti mengikuti harga bawaan produk.
+     *
+     * @var array<int|string, string>
+     */
+    public array $outletPrices = [];
+
+    /**
+     * Stok minimum khusus outlet, diindeks id outlet; kosong berarti mengikuti batas bawaan produk.
+     *
+     * @var array<int|string, string>
+     */
+    public array $outletMinStocks = [];
 
     /** @var TemporaryUploadedFile|null */
     public $image = null;
@@ -119,7 +139,19 @@ class Products extends Component
         $this->resetPage();
     }
 
-    public function save(DocumentNumberGenerator $numbers, StockService $stockService): void
+    /**
+     * Outlet yang bisa diberi harga dan batas stok sendiri; kosong untuk toko satu outlet.
+     *
+     * @return Collection<int, Outlet>
+     */
+    public function outletChoices(): Collection
+    {
+        $current = app(CurrentOutlet::class);
+
+        return $current->isMultiOutlet() ? Outlet::query()->whereIn('id', $current->accessibleIds())->byPriority()->get() : new Collection;
+    }
+
+    public function save(DocumentNumberGenerator $numbers, StockService $stockService, OutletService $outlets): void
     {
         $this->authorizeManage();
 
@@ -131,6 +163,8 @@ class Products extends Component
         }
         $this->price = preg_replace('/\D/', '', $this->price) ?? '';
         $this->cost_price = preg_replace('/\D/', '', $this->cost_price) ?? '';
+        $this->outletPrices = collect($this->outletPrices)->map(fn ($value) => preg_replace('/\D/', '', (string) $value) ?? '')->all();
+        $this->outletMinStocks = collect($this->outletMinStocks)->map(fn ($value) => str_replace(',', '.', trim((string) $value)))->all();
         $validated = $this->validate();
         $isEditing = (bool) $this->editingId;
 
@@ -151,7 +185,7 @@ class Products extends Component
             'is_active' => $validated['is_active'],
         ];
 
-        DB::transaction(function () use ($isEditing, $attributes, $validated, $stockService) {
+        DB::transaction(function () use ($isEditing, $attributes, $validated, $stockService, $outlets) {
             if ($isEditing) {
                 $product = Product::findOrFail($this->editingId);
                 $product->fill($attributes);
@@ -170,6 +204,8 @@ class Products extends Component
 
             $product->save();
 
+            $this->saveOutletOverrides($product, $outlets, $stockService);
+
             $initialStock = (float) ($validated['stock'] ?? 0);
             if (! $isEditing && $product->track_stock && $initialStock != 0.0) {
                 $stockService->move($product, StockMovementType::Initial, $initialStock, auth()->user(), null, 'Stok awal saat produk dibuat', $product->cost_price);
@@ -178,6 +214,21 @@ class Products extends Component
 
         $this->closeModal();
         $this->notify($isEditing ? 'Produk diperbarui.' : 'Produk ditambahkan.');
+    }
+
+    private function saveOutletOverrides(Product $product, OutletService $outlets, StockService $stockService): void
+    {
+        foreach ($this->outletChoices() as $outlet) {
+            $price = $this->outletPrices[$outlet->id] ?? '';
+            $outlets->setProductPrice($product->id, $outlet->id, $price === '' ? null : (int) $price);
+
+            $min = $this->outletMinStocks[$outlet->id] ?? '';
+
+            if ($product->track_stock && ($min !== '' || ProductStock::query()->where('product_id', $product->id)->where('outlet_id', $outlet->id)->whereNotNull('min_stock')->exists())) {
+                $row = $stockService->lockStock($product, $outlet->id);
+                $row->update(['min_stock' => $min === '' ? null : (float) $min]);
+            }
+        }
     }
 
     public function toggleActive(int $id): void
@@ -198,8 +249,8 @@ class Products extends Component
             $product->category?->name ?: '-',
             $product->unit,
             NumberFormatter::currency($product->cost_price),
-            NumberFormatter::currency($product->price),
-            $product->track_stock ? NumberFormatter::quantity($product->stock) : 'Tidak dilacak',
+            NumberFormatter::currency($product->effectivePrice()),
+            $product->track_stock ? NumberFormatter::quantity($product->outletStock()) : 'Tidak dilacak',
             $product->is_active ? 'Aktif' : 'Nonaktif',
         ]);
 
@@ -212,6 +263,7 @@ class Products extends Component
     protected function query(): Builder
     {
         $query = Product::query()
+            ->withOutletData()
             ->search($this->search)
             ->when($this->categoryFilter === 'none', fn (Builder $query) => $query->whereNull('category_id'))
             ->when(ctype_digit($this->categoryFilter), fn (Builder $query) => $query->where('category_id', (int) $this->categoryFilter))
@@ -222,9 +274,9 @@ class Products extends Component
         $this->applySorting($query, [
             'sku' => 'sku',
             'name' => 'name',
-            'price' => 'price',
+            'price' => 'outlet_price',
             'cost_price' => 'cost_price',
-            'stock' => 'stock',
+            'stock' => 'outlet_stock',
             'is_active' => 'is_active',
         ], 'name', 'asc');
 
@@ -254,7 +306,7 @@ class Products extends Component
 
     protected function resetForm(): void
     {
-        $this->reset(['category_id', 'sku', 'barcode', 'name', 'cost_price', 'price', 'image', 'currentImageUrl', 'removeImage']);
+        $this->reset(['category_id', 'sku', 'barcode', 'name', 'cost_price', 'price', 'image', 'currentImageUrl', 'removeImage', 'outletPrices', 'outletMinStocks']);
         $this->unit = 'pcs';
         $this->track_stock = true;
         $this->stock = '0';
@@ -272,9 +324,12 @@ class Products extends Component
         $this->cost_price = (string) $record->cost_price;
         $this->price = (string) $record->price;
         $this->track_stock = $record->track_stock;
-        $this->stock = rtrim(rtrim((string) $record->stock, '0'), '.');
+        $outletStock = Product::query()->withOutletData()->find($record->id)?->outletStock() ?? (float) $record->stock;
+        $this->stock = rtrim(rtrim(number_format($outletStock, 3, '.', ''), '0'), '.') ?: '0';
         $this->min_stock = rtrim(rtrim((string) $record->min_stock, '0'), '.');
         $this->is_active = $record->is_active;
+        $this->outletPrices = ProductOutletPrice::query()->where('product_id', $record->id)->pluck('price', 'outlet_id')->map(fn ($price) => (string) $price)->all();
+        $this->outletMinStocks = ProductStock::query()->where('product_id', $record->id)->whereNotNull('min_stock')->pluck('min_stock', 'outlet_id')->map(fn ($min) => rtrim(rtrim((string) $min, '0'), '.'))->all();
         $this->currentImageUrl = $record->imageUrl();
     }
 
@@ -292,6 +347,8 @@ class Products extends Component
             'stock' => [$this->editingId ? 'nullable' : 'required', 'numeric', 'min:0', 'max:99999999'],
             'min_stock' => ['required', 'numeric', 'min:0', 'max:99999999'],
             'is_active' => ['boolean'],
+            'outletPrices.*' => ['nullable', 'integer', 'min:0', 'max:999999999999'],
+            'outletMinStocks.*' => ['nullable', 'numeric', 'min:0', 'max:99999999'],
             'image' => ['nullable', 'image', 'max:2048'],
         ];
     }

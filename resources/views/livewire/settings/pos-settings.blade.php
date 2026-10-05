@@ -1,5 +1,5 @@
 <div class="space-y-4 sm:space-y-6">
-    <p class="text-xs text-slate-400">Aturan yang dipakai layar kasir, checkout, dan struk. Berlaku untuk semua kasir.</p>
+    <p class="text-xs text-slate-400">Aturan yang dipakai layar kasir, checkout, dan struk. Berlaku untuk semua kasir.@if (app(\App\Support\CurrentOutlet::class)->isMultiOutlet()) Pajak, metode pembayaran, struk, dan QRIS di sini adalah nilai bawaan toko; tiap outlet bisa menimpanya di <x-feature-link :href="route('settings.outlets')" wire:navigate class="text-emerald-400 hover:underline">halaman Outlet</x-feature-link>.@endif</p>
 
     <form wire:submit="save" class="grid lg:grid-cols-[minmax(0,1fr)_20rem] gap-4 sm:gap-6 items-start">
         <div class="space-y-4 sm:space-y-5">

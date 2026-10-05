@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Models\CashShift;
 use App\Models\Customer;
 use App\Models\Sale;
+use App\Support\CurrentOutlet;
+use App\Support\OutletIdentity;
 use App\Support\PosSettings;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\Request;
@@ -29,9 +31,13 @@ class PrintController extends Controller
         $user = $request->user();
         abort_unless($sale->user_id === $user->id || $user->can('sales.view'), 403);
 
-        $sale->load('items', 'payments', 'cashier', 'customer');
+        $sale->load('items', 'payments', 'cashier', 'customer', 'outlet');
+
+        // Pajak, header, footer, dan QRIS struk mengikuti outlet transaksi, bukan outlet yang sedang dipilih.
+        app(CurrentOutlet::class)->set($sale->outlet_id);
 
         return view('print.receipt', [
+            'identity' => OutletIdentity::for($sale->outlet),
             'sale' => $sale,
             'width' => in_array($request->query('width'), ['58', '80'], true) ? $request->query('width') : PosSettings::receiptWidth(),
             'autoPrint' => $request->boolean('print') || $request->boolean('embed'),
@@ -44,9 +50,11 @@ class PrintController extends Controller
         $user = $request->user();
         abort_unless($cashShift->user_id === $user->id || $user->can('shifts.manage'), 403);
 
-        $cashShift->load('user', 'closer', 'cashMovements.user');
+        $cashShift->load('user', 'closer', 'cashMovements.user', 'outlet');
+        app(CurrentOutlet::class)->set($cashShift->outlet_id);
 
         return view('print.shift', [
+            'identity' => OutletIdentity::for($cashShift->outlet),
             'shift' => $cashShift,
             'summary' => $cashShift->summary(),
             'width' => PosSettings::receiptWidth(),

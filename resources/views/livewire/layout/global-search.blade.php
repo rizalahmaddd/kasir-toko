@@ -65,8 +65,8 @@ new class extends Component
                 'icon'   => 'package',
                 'color'  => 'emerald',
                 'url'    => fn($r) => route('master-data.products', ['search' => $r->sku]),
-                'sub'    => fn($r) => collect([$r->sku, NumberFormatter::currency($r->price), $r->track_stock ? 'stok '.NumberFormatter::quantity($r->stock).' '.$r->unit : null])->filter()->implode(' · '),
-                'scope'  => fn($qb) => $qb->orderBy('name'),
+                'sub'    => fn($r) => collect([$r->sku, NumberFormatter::currency($r->effectivePrice()), $r->track_stock ? 'stok '.NumberFormatter::quantity($r->outletStock()).' '.$r->unit : null])->filter()->implode(' · '),
+                'scope'  => fn($qb) => $qb->withOutletData()->orderBy('name'),
                 'flags'  => fn($r) => $r->is_active ? ($r->isLowStock() ? [['label' => 'Stok menipis', 'color' => 'amber']] : []) : [['label' => 'Nonaktif', 'color' => 'slate']],
             ];
         }

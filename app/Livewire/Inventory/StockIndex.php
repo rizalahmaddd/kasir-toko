@@ -5,10 +5,13 @@ namespace App\Livewire\Inventory;
 use App\Enums\StockMovementType;
 use App\Livewire\Concerns\WithDataTable;
 use App\Livewire\Concerns\WithRealtimeRefresh;
+use App\Models\Outlet;
 use App\Models\Product;
+use App\Models\ProductStock;
 use App\Models\StockMovement;
 use App\Services\Pos\PosException;
 use App\Services\Pos\StockService;
+use App\Support\CurrentOutlet;
 use App\Support\NumberFormatter;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\DB;
@@ -73,11 +76,11 @@ class StockIndex extends Component
     {
         abort_unless($this->canAdjust(), 403);
 
-        $product = Product::findOrFail($productId);
+        $product = Product::query()->withOutletData()->findOrFail($productId);
         $this->resetValidation();
         $this->adjustingId = $product->id;
         $this->adjustType = $type;
-        $this->adjustQuantity = $type === 'opname' ? self::plainQuantity($product->stock) : '';
+        $this->adjustQuantity = $type === 'opname' ? self::plainQuantity($product->outletStock()) : '';
         $this->adjustCost = $type === 'stock_in' && $product->cost_price ? (string) $product->cost_price : '';
         $this->adjustNote = '';
         $this->dispatch('open-modal', 'stock-adjust');
@@ -86,7 +89,7 @@ class StockIndex extends Component
     public function updatedAdjustType(string $type): void
     {
         $product = $this->adjustingProduct;
-        $this->adjustQuantity = $type === 'opname' && $product ? self::plainQuantity($product->stock) : '';
+        $this->adjustQuantity = $type === 'opname' && $product ? self::plainQuantity($product->outletStock()) : '';
     }
 
     private static function plainQuantity(string|float $quantity): string
@@ -94,10 +97,19 @@ class StockIndex extends Component
         return str_contains((string) $quantity, '.') ? rtrim(rtrim((string) $quantity, '0'), '.') : (string) $quantity;
     }
 
+    /**
+     * Outlet yang sedang dipilih; semua angka stok di halaman ini adalah stok outlet ini.
+     */
+    #[Computed]
+    public function outlet(): ?Outlet
+    {
+        return app(CurrentOutlet::class)->get();
+    }
+
     #[Computed]
     public function adjustingProduct(): ?Product
     {
-        return $this->adjustingId ? Product::find($this->adjustingId) : null;
+        return $this->adjustingId ? Product::query()->withOutletData()->find($this->adjustingId) : null;
     }
 
     public function saveAdjustment(StockService $stock): void
@@ -145,12 +157,22 @@ class StockIndex extends Component
     public function summary(): array
     {
         $tracked = Product::query()->where('track_stock', true)->where('is_active', true);
+        $outletId = app(CurrentOutlet::class)->idOrPrimary() ?? 0;
+
+        $value = ProductStock::query()
+            ->join('products', 'products.id', '=', 'product_stocks.product_id')
+            ->where('product_stocks.outlet_id', $outletId)
+            ->where('product_stocks.stock', '>', 0)
+            ->where('products.track_stock', true)
+            ->where('products.is_active', true)
+            ->whereNull('products.deleted_at')
+            ->sum(DB::raw('product_stocks.stock * products.cost_price'));
 
         return [
             'tracked' => (clone $tracked)->count(),
-            'low' => (clone $tracked)->lowStock()->where('stock', '>', 0)->count(),
-            'out' => (clone $tracked)->where('stock', '<=', 0)->count(),
-            'value' => (int) (clone $tracked)->where('stock', '>', 0)->sum(DB::raw('stock * cost_price')),
+            'low' => (clone $tracked)->lowStock()->whereOutletStock('>', 0)->count(),
+            'out' => (clone $tracked)->outOfStock()->count(),
+            'value' => (int) $value,
         ];
     }
 
@@ -160,14 +182,16 @@ class StockIndex extends Component
             $product->sku,
             $product->name,
             $product->category?->name ?: '-',
-            NumberFormatter::quantity($product->stock),
+            NumberFormatter::quantity($product->outletStock()),
             $product->unit,
-            NumberFormatter::quantity($product->min_stock),
+            NumberFormatter::quantity($product->outletMinStock()),
             NumberFormatter::currency($product->cost_price),
-            NumberFormatter::currency(max(0, (float) $product->stock) * $product->cost_price),
+            NumberFormatter::currency(max(0, $product->outletStock()) * $product->cost_price),
         ]);
 
-        return $this->exportFormattedResponse('stok', ['SKU', 'Produk', 'Kategori', 'Stok', 'Satuan', 'Stok Minimum', 'HPP', 'Nilai Stok'], $rows, 'Posisi Stok', now()->translatedFormat('d F Y H:i'), $format);
+        $subtitle = now()->translatedFormat('d F Y H:i').($this->outlet && app(CurrentOutlet::class)->isMultiOutlet() ? ' · '.$this->outlet->name : '');
+
+        return $this->exportFormattedResponse('stok', ['SKU', 'Produk', 'Kategori', 'Stok', 'Satuan', 'Stok Minimum', 'HPP', 'Nilai Stok'], $rows, 'Posisi Stok', $subtitle, $format);
     }
 
     /**
@@ -176,16 +200,17 @@ class StockIndex extends Component
     protected function stockQuery(): Builder
     {
         $query = Product::query()
+            ->withOutletData()
             ->where('track_stock', true)
             ->search($this->search)
-            ->when($this->level === 'low', fn (Builder $query) => $query->lowStock()->where('stock', '>', 0))
-            ->when($this->level === 'out', fn (Builder $query) => $query->where('stock', '<=', 0))
+            ->when($this->level === 'low', fn (Builder $query) => $query->lowStock()->whereOutletStock('>', 0))
+            ->when($this->level === 'out', fn (Builder $query) => $query->outOfStock())
             ->when($this->level === '', fn (Builder $query) => $query->where('is_active', true));
 
         $this->applySorting($query, [
             'name' => 'name',
-            'stock' => 'stock',
-            'min_stock' => 'min_stock',
+            'stock' => 'outlet_stock',
+            'min_stock' => 'outlet_min_stock',
         ], 'name', 'asc');
 
         return $query;
@@ -198,12 +223,13 @@ class StockIndex extends Component
         if ($this->tab === 'movements') {
             $data['movements'] = StockMovement::query()
                 ->with(['product', 'user'])
+                ->forOutlet(app(CurrentOutlet::class)->idOrPrimary())
                 ->when($this->productFilter, fn (Builder $query) => $query->where('product_id', $this->productFilter))
                 ->when($this->typeFilter !== '' && StockMovementType::tryFrom($this->typeFilter), fn (Builder $query) => $query->where('type', $this->typeFilter))
                 ->when($this->search !== '' && ! $this->productFilter, fn (Builder $query) => $query->whereHas('product', fn (Builder $query) => $query->search($this->search)))
                 ->latest('id')
                 ->paginate($this->perPage);
-            $data['filteredProduct'] = $this->productFilter ? Product::withTrashed()->find($this->productFilter) : null;
+            $data['filteredProduct'] = $this->productFilter ? Product::withTrashed()->withOutletData()->find($this->productFilter) : null;
         } else {
             $data['products'] = $this->stockQuery()->with('category')->paginate($this->perPage);
         }

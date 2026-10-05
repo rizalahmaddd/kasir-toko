@@ -98,6 +98,11 @@ class Features
                     'description' => 'Posisi stok, penyesuaian stok, dan riwayat mutasi.',
                     'routes' => ['inventory.*'],
                 ],
+                'transfer' => [
+                    'label' => 'Transfer Stok Antar Outlet',
+                    'description' => 'Memindahkan stok dari satu outlet ke outlet lain.',
+                    'routes' => ['inventory.transfers*'],
+                ],
             ],
         ],
         'reports' => [
@@ -133,6 +138,11 @@ class Features
                     'label' => 'Pengaturan Kasir',
                     'description' => 'Pajak, metode pembayaran, kasbon, stok minus, dan isi struk.',
                     'routes' => ['settings.pos'],
+                ],
+                'outlets' => [
+                    'label' => 'Outlet',
+                    'description' => 'Daftar outlet, akses pengguna, serta pajak, harga, dan struk per outlet.',
+                    'routes' => ['settings.outlets*'],
                 ],
                 'customer-display' => [
                     'label' => 'Pengaturan Layar Pelanggan',

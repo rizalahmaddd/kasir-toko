@@ -7,10 +7,12 @@ use App\Models\CashShift;
 use App\Models\Category;
 use App\Models\Customer;
 use App\Models\HeldOrder;
+use App\Models\Outlet;
 use App\Models\Product;
 use App\Services\DocumentNumberGenerator;
 use App\Services\Pos\PosException;
 use App\Services\Pos\ShiftService;
+use App\Support\CurrentOutlet;
 use App\Support\CustomerDisplaySettings;
 use App\Support\Features;
 use App\Support\PosSettings;
@@ -73,6 +75,36 @@ class Cashier extends Component
     }
 
     /**
+     * Shift terbuka di outlet lain daripada yang sedang dipilih: kasir harus pindah outlet atau menutupnya dulu.
+     */
+    #[Computed]
+    public function shiftInOtherOutlet(): ?Outlet
+    {
+        $shift = $this->shift;
+
+        return $shift && $shift->outlet_id !== app(CurrentOutlet::class)->id() ? $shift->outlet : null;
+    }
+
+    #[Computed]
+    public function outlet(): ?Outlet
+    {
+        return app(CurrentOutlet::class)->get();
+    }
+
+    #[Computed]
+    public function outletLocked(): bool
+    {
+        $outlet = $this->outlet;
+
+        return $outlet !== null && ! $outlet->isOperational();
+    }
+
+    private function heldOrdersQuery(): Builder
+    {
+        return HeldOrder::query()->where('user_id', auth()->id())->forOutlet(app(CurrentOutlet::class)->id());
+    }
+
+    /**
      * @return Collection<int, Category>
      */
     #[Computed]
@@ -93,6 +125,7 @@ class Cashier extends Component
     public function products(): Collection
     {
         return Product::query()
+            ->withOutletData()
             ->where('is_active', true)
             ->search($this->search)
             ->when($this->categoryId, fn (Builder $query) => $query->where('category_id', $this->categoryId))
@@ -169,8 +202,8 @@ class Cashier extends Component
             return null;
         }
 
-        $product = Product::query()->where('is_active', true)->where('barcode', $code)->first()
-            ?? Product::query()->where('is_active', true)->where('sku', $code)->first();
+        $product = Product::query()->withOutletData()->where('is_active', true)->where('barcode', $code)->first()
+            ?? Product::query()->withOutletData()->where('is_active', true)->where('sku', $code)->first();
 
         return $product ? self::productPayload($product) : null;
     }
@@ -187,7 +220,8 @@ class Cashier extends Component
         $ids = array_slice(array_filter(array_map('intval', $ids)), 0, 300);
 
         return Product::query()
-            ->whereIn('id', $ids)
+            ->withOutletData()
+            ->whereIn('products.id', $ids)
             ->where('is_active', true)
             ->get()
             ->mapWithKeys(fn (Product $product) => [$product->id => self::productPayload($product)])
@@ -266,7 +300,7 @@ class Cashier extends Component
             return ['ok' => false, 'message' => 'Keranjang terlalu besar untuk ditunda.'];
         }
 
-        $count = HeldOrder::query()->where('user_id', auth()->id())->count();
+        $count = $this->heldOrdersQuery()->count();
 
         if ($count >= 30) {
             return ['ok' => false, 'message' => 'Transaksi tertunda sudah 30. Selesaikan atau hapus sebagian dulu.'];
@@ -292,8 +326,7 @@ class Cashier extends Component
     #[Renderless]
     public function heldOrders(): array
     {
-        return HeldOrder::query()
-            ->where('user_id', auth()->id())
+        return $this->heldOrdersQuery()
             ->latest()
             ->get()
             ->map(fn (HeldOrder $order) => [
@@ -312,7 +345,7 @@ class Cashier extends Component
     #[Renderless]
     public function resumeHeldOrder(int $id): ?array
     {
-        $order = HeldOrder::query()->where('user_id', auth()->id())->find($id);
+        $order = $this->heldOrdersQuery()->find($id);
 
         if (! $order) {
             return null;
@@ -327,7 +360,7 @@ class Cashier extends Component
     #[Renderless]
     public function deleteHeldOrder(int $id): void
     {
-        HeldOrder::query()->where('user_id', auth()->id())->whereKey($id)->delete();
+        $this->heldOrdersQuery()->whereKey($id)->delete();
     }
 
     /**
@@ -377,9 +410,9 @@ class Cashier extends Component
             'name' => $product->name,
             'sku' => $product->sku,
             'unit' => $product->unit,
-            'price' => $product->price,
+            'price' => $product->effectivePrice(),
             'track' => $product->track_stock,
-            'stock' => $product->track_stock ? (float) $product->stock : null,
+            'stock' => $product->track_stock ? $product->outletStock() : null,
         ];
     }
 
@@ -413,7 +446,7 @@ class Cashier extends Component
     public function render()
     {
         return view('livewire.pos.cashier', [
-            'heldCount' => HeldOrder::query()->where('user_id', auth()->id())->count(),
+            'heldCount' => $this->heldOrdersQuery()->count(),
         ]);
     }
 }

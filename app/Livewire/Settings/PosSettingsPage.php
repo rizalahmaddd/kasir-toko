@@ -53,18 +53,20 @@ class PosSettingsPage extends Component
     {
         abort_unless(auth()->user()->can('settings.pos.manage'), 403);
 
-        $this->taxEnabled = PosSettings::get('pos.tax_enabled') === '1';
-        $this->taxRate = PosSettings::get('pos.tax_rate');
-        $this->taxLabel = PosSettings::get('pos.tax_label');
+        // Halaman ini mengatur nilai toko; penimpaan per outlet diatur di halaman Outlet.
+        $this->taxEnabled = PosSettings::tenantValue('pos.tax_enabled') === '1';
+        $this->taxRate = PosSettings::tenantValue('pos.tax_rate');
+        $this->taxLabel = PosSettings::tenantValue('pos.tax_label');
         $this->allowNegativeStock = PosSettings::allowNegativeStock();
         $this->allowCredit = PosSettings::allowCredit();
-        $this->paymentMethods = collect(PosSettings::paymentMethods())->map(fn (PaymentMethod $method) => $method->value)->all();
-        $this->receiptWidth = PosSettings::receiptWidth();
-        $this->receiptHeader = PosSettings::get('pos.receipt_header');
-        $this->receiptFooter = PosSettings::get('pos.receipt_footer');
-        $this->autoPrint = PosSettings::autoPrint();
+        $methods = json_decode(PosSettings::tenantValue('pos.payment_methods'), true);
+        $this->paymentMethods = array_values(array_filter(is_array($methods) ? $methods : [], fn ($method) => PaymentMethod::tryFrom((string) $method) !== null));
+        $this->receiptWidth = PosSettings::tenantValue('pos.receipt_width') === '80' ? '80' : '58';
+        $this->receiptHeader = PosSettings::tenantValue('pos.receipt_header');
+        $this->receiptFooter = PosSettings::tenantValue('pos.receipt_footer');
+        $this->autoPrint = PosSettings::tenantValue('pos.auto_print') === '1';
         $this->quickCash = implode(', ', PosSettings::quickCash());
-        $this->qrisPayload = PosSettings::get('pos.qris_payload');
+        $this->qrisPayload = PosSettings::tenantValue('pos.qris_payload');
     }
 
     public function updatedQrisImage(): void
@@ -180,7 +182,7 @@ class PosSettingsPage extends Component
         return view('livewire.settings.pos-settings', [
             'qrisMerchant' => $merchant,
             'qrisPreview' => $preview,
-            'qrisSaved' => $this->qrisPayload === PosSettings::get('pos.qris_payload'),
+            'qrisSaved' => $this->qrisPayload === PosSettings::tenantValue('pos.qris_payload'),
         ]);
     }
 }

@@ -1,6 +1,7 @@
 <?php
 
 use App\Http\Controllers\Api\V1\Inventory\StockController;
+use App\Http\Controllers\Api\V1\Inventory\StockTransferController;
 use App\Http\Controllers\Api\V1\MasterData\CategoryController;
 use App\Http\Controllers\Api\V1\MasterData\CustomerController;
 use App\Http\Controllers\Api\V1\MasterData\ProductController;
@@ -22,4 +23,11 @@ Route::prefix('inventory')->name('inventory.')->middleware('feature:inventory.st
     Route::get('stock/summary', [StockController::class, 'summary'])->name('stock.summary');
     Route::get('movements', [StockController::class, 'movements'])->name('movements.index');
     Route::post('adjustments', [StockController::class, 'adjust'])->name('adjustments.store');
+
+    Route::middleware('feature:inventory.transfer')->prefix('transfers')->name('transfers.')->group(function () {
+        Route::get('/', [StockTransferController::class, 'index'])->name('index');
+        Route::post('/', [StockTransferController::class, 'store'])->name('store');
+        Route::get('{transfer}', [StockTransferController::class, 'show'])->name('show');
+        Route::post('{transfer}/cancel', [StockTransferController::class, 'cancel'])->name('cancel');
+    });
 });

@@ -17,12 +17,13 @@ use Illuminate\Http\Resources\Json\JsonResource;
 class StockMovementResource extends JsonResource
 {
     /**
-     * @return array{id: int, product: array{id: int, sku: string, name: string, unit: string}, type: string, type_label: string, quantity: numeric-string, stock_before: numeric-string, stock_after: numeric-string, unit_cost: int|null, note: string|null, sale_id: int|null, user: UserSummaryResource|null, created_at: string}
+     * @return array{id: int, outlet_id: int, product: array{id: int, sku: string, name: string, unit: string}, type: string, type_label: string, quantity: numeric-string, stock_before: numeric-string, stock_after: numeric-string, unit_cost: int|null, note: string|null, sale_id: int|null, user: UserSummaryResource|null, created_at: string}
      */
     public function toArray(Request $request): array
     {
         return [
             'id' => $this->id,
+            'outlet_id' => $this->outlet_id,
             'product' => [
                 'id' => $this->product_id,
                 'sku' => $this->product?->sku,

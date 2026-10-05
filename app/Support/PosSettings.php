@@ -26,7 +26,18 @@ class PosSettings
         'pos.qris_payload' => '',
     ];
 
+    /**
+     * Nilai untuk outlet aktif: penimpaan outlet, lalu setting toko, lalu bawaan.
+     */
     public static function get(string $key): string
+    {
+        return (string) (OutletSettings::get($key) ?? Setting::get($key, self::DEFAULTS[$key] ?? null));
+    }
+
+    /**
+     * Nilai milik toko tanpa penimpaan outlet; dasar tampilan "ikuti pengaturan toko" di halaman outlet.
+     */
+    public static function tenantValue(string $key): string
     {
         return (string) Setting::get($key, self::DEFAULTS[$key] ?? null);
     }

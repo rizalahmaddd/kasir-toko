@@ -17,12 +17,12 @@ use Illuminate\Http\Resources\Json\JsonResource;
 class SaleDetailResource extends JsonResource
 {
     /**
-     * @return array{id: int, number: string, client_uuid: string|null, status: string, status_label: string, sold_at: string, cashier: UserSummaryResource, customer: array{id: int, code: string, name: string, phone: string|null}|null, shift: array{id: int, number: string}|null, subtotal: int, discount_type: string|null, discount_value: numeric-string, discount_amount: int, tax_rate: numeric-string, tax_amount: int, total: int, paid_amount: int, cash_received: int, change_amount: int, due_amount: int, note: string|null, items: list<SaleItemResource>, payments: list<SalePaymentResource>, voided_at: string|null, voided_by: UserSummaryResource|null, void_reason: string|null, whatsapp_url: string, abilities: array{void: bool, collect_payment: bool}}
+     * @return array{id: int, number: string, client_uuid: string|null, status: string, status_label: string, sold_at: string, outlet: array{id: int, name: string, code: string}|null, cashier: UserSummaryResource, customer: array{id: int, code: string, name: string, phone: string|null}|null, shift: array{id: int, number: string}|null, subtotal: int, discount_type: string|null, discount_value: numeric-string, discount_amount: int, tax_rate: numeric-string, tax_amount: int, total: int, paid_amount: int, cash_received: int, change_amount: int, due_amount: int, note: string|null, items: list<SaleItemResource>, payments: list<SalePaymentResource>, voided_at: string|null, voided_by: UserSummaryResource|null, void_reason: string|null, whatsapp_url: string, abilities: array{void: bool, collect_payment: bool}}
      */
     public function toArray(Request $request): array
     {
         $user = $request->user();
-        $this->resource->loadMissing(['items', 'payments.user', 'cashier', 'customer', 'shift', 'voider']);
+        $this->resource->loadMissing(['items', 'payments.user', 'cashier', 'customer', 'shift', 'voider', 'outlet']);
 
         return [
             'id' => $this->id,
@@ -31,6 +31,7 @@ class SaleDetailResource extends JsonResource
             'status' => $this->status->value,
             'status_label' => $this->status->label(),
             'sold_at' => $this->sold_at->toIso8601String(),
+            'outlet' => $this->outlet ? ['id' => $this->outlet->id, 'name' => $this->outlet->name, 'code' => $this->outlet->code] : null,
             'cashier' => new UserSummaryResource($this->cashier),
             'customer' => $this->customer ? [
                 'id' => $this->customer->id,

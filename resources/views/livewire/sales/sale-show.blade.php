@@ -28,7 +28,7 @@
                                 <x-badge color="amber">KASBON</x-badge>
                             @endif
                         </div>
-                        <p class="text-xs text-slate-400 mt-1">{{ $sale->sold_at->translatedFormat('l, d F Y · H:i') }}</p>
+                        <p class="text-xs text-slate-400 mt-1">{{ $sale->sold_at->translatedFormat('l, d F Y · H:i') }}@if (app(\App\Support\CurrentOutlet::class)->isMultiOutlet()) · {{ $sale->outlet?->name }}@endif</p>
                     </div>
                     <div class="flex flex-wrap gap-2">
                         <a href="{{ route('pos.receipt', $sale) }}" target="_blank" x-on:click.prevent="window.open($el.href, '_blank')"

@@ -90,6 +90,7 @@
                     <x-table.th align="right">Harga / Tahun</x-table.th>
                     <x-table.th align="right">Pengguna</x-table.th>
                     <x-table.th align="right">Produk</x-table.th>
+                    <x-table.th align="right">Outlet</x-table.th>
                     <x-table.th align="right">Toko</x-table.th>
                     <x-table.th align="right">Aksi</x-table.th>
                 </tr>
@@ -136,6 +137,7 @@
                         </x-table.td>
                         <x-table.td align="right" class="tabular-nums text-slate-300">{{ $plan['max_users'] ?? 'Tanpa batas' }}</x-table.td>
                         <x-table.td align="right" class="tabular-nums text-slate-300">{{ $plan['max_products'] !== null ? Num::quantity($plan['max_products']) : 'Tanpa batas' }}</x-table.td>
+                        <x-table.td align="right" class="tabular-nums text-slate-300">{{ $plan['max_outlets'] }}</x-table.td>
                         <x-table.td align="right" class="tabular-nums text-slate-300">{{ (int) ($planUsage[$key] ?? 0) }}</x-table.td>
                         <x-table.td align="right">
                             <div class="flex items-center justify-end gap-1">
@@ -253,6 +255,12 @@
                     <x-input-label for="planMaxProducts" value="Batas Produk" />
                     <x-text-input wire:model="planMaxProducts" id="planMaxProducts" inputmode="numeric" class="w-full tabular-nums" placeholder="Tanpa batas" />
                     <x-input-error :messages="$errors->get('planMaxProducts')" class="mt-1.5" />
+                </div>
+                <div>
+                    <x-input-label for="planMaxOutlets" value="Batas Outlet" />
+                    <x-text-input wire:model="planMaxOutlets" id="planMaxOutlets" inputmode="numeric" class="w-full tabular-nums" placeholder="1" />
+                    <p class="text-[11px] text-slate-400 mt-1">Minimal 1. Outlet berlebih saat batas diturunkan dikunci (hanya bisa dilihat), datanya tidak dihapus.</p>
+                    <x-input-error :messages="$errors->get('planMaxOutlets')" class="mt-1.5" />
                 </div>
             </div>
 

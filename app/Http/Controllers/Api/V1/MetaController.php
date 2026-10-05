@@ -10,11 +10,12 @@ use App\Http\Resources\V1\MetaResource;
 use App\Http\Resources\V1\NotificationResource;
 use App\Http\Resources\V1\SearchResultResource;
 use App\Livewire\MasterData\Products;
-use App\Models\Setting;
 use App\Support\Branding;
+use App\Support\CurrentOutlet;
 use App\Support\OpenApi\Attributes\ApiQuery;
 use App\Support\OpenApi\Attributes\ApiResponse;
 use App\Support\OpenApi\Attributes\ApiTag;
+use App\Support\OutletIdentity;
 use App\Support\PosSettings;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -27,10 +28,14 @@ class MetaController extends Controller
      *
      * Nama/logo aplikasi, identitas toko untuk struk, dan label semua pilihan tetap untuk mengisi
      * form. Cukup diambil sekali saat aplikasi dibuka. `receipt` berisi semua yang dicetak di kepala
-     * dan kaki struk thermal, supaya aplikasi bisa mencetak sendiri lewat Bluetooth.
+     * dan kaki struk thermal, supaya aplikasi bisa mencetak sendiri lewat Bluetooth; nilainya sudah
+     * diresolusi untuk outlet yang sedang dipakai (alamat, telepon, header, footer, pajak, kertas),
+     * dan `outlet_name` terisi hanya di toko multi-outlet.
      */
     public function meta(): MetaResource
     {
+        $identity = OutletIdentity::for(app(CurrentOutlet::class)->get());
+
         return new MetaResource([
             'app' => [
                 'name' => Branding::appName(),
@@ -40,8 +45,9 @@ class MetaController extends Controller
             ],
             'receipt' => [
                 'store_name' => Branding::companyName(),
-                'address' => (string) Setting::get('company_address', ''),
-                'phone' => (string) Setting::get('company_phone', ''),
+                'outlet_name' => $identity['name'],
+                'address' => (string) $identity['address'],
+                'phone' => (string) $identity['phone'],
                 'header' => PosSettings::get('pos.receipt_header'),
                 'footer' => PosSettings::get('pos.receipt_footer'),
                 'tax_label' => PosSettings::taxLabel(),

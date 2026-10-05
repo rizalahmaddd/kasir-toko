@@ -53,6 +53,20 @@ class PermissionSeeder extends Seeder
                 'label' => 'Kelola Stok',
                 'description' => 'Mencatat stok masuk, stok keluar, dan stok opname.',
             ],
+            'inventory.transfer' => [
+                'label' => 'Transfer Stok Antar Outlet',
+                'description' => 'Memindahkan stok dari satu outlet ke outlet lain dan membatalkan transfer.',
+            ],
+        ],
+        'Outlet' => [
+            'outlets.view' => [
+                'label' => 'Lihat Daftar Outlet',
+                'description' => 'Melihat semua outlet toko beserta statusnya.',
+            ],
+            'outlets.manage' => [
+                'label' => 'Kelola Outlet',
+                'description' => 'Menambah, mengubah, menonaktifkan outlet, mengatur akses pengguna, pajak, harga, dan metode bayar per outlet.',
+            ],
         ],
         'Laporan & Audit' => [
             'reports.sales.view' => [
@@ -62,6 +76,10 @@ class PermissionSeeder extends Seeder
             'reports.activity.view' => [
                 'label' => 'Log Aktivitas (Audit Trail)',
                 'description' => 'Melihat seluruh jejak audit aktivitas pengguna sistem.',
+            ],
+            'reports.all-outlets' => [
+                'label' => 'Laporan Semua Outlet',
+                'description' => 'Melihat data gabungan dan data outlet lain di dashboard dan laporan.',
             ],
         ],
         'Pengaturan & Keamanan' => [
@@ -93,7 +111,8 @@ class PermissionSeeder extends Seeder
         'superadmin' => ['*'],
         'admin' => [
             'pos.sell', 'pos.discount', 'pos.void', 'sales.view', 'shifts.manage', 'receivables.manage',
-            'master-data.view', 'master-data.manage', 'inventory.manage',
+            'master-data.view', 'master-data.manage', 'inventory.manage', 'inventory.transfer',
+            'outlets.view', 'reports.all-outlets',
             'reports.sales.view', 'reports.activity.view',
             'settings.company.manage', 'settings.pos.manage',
             'users.manage',
@@ -103,7 +122,7 @@ class PermissionSeeder extends Seeder
             'master-data.view',
         ],
         'staff' => [
-            'master-data.view', 'inventory.manage',
+            'master-data.view', 'inventory.manage', 'inventory.transfer',
         ],
     ];
 

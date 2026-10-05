@@ -5,6 +5,17 @@
 @endphp
 
 <div class="space-y-4 sm:space-y-6">
+    @if (app(\App\Support\CurrentOutlet::class)->isMultiOutlet() && $this->outlet)
+        <div class="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <p class="text-slate-400">Stok di <strong class="text-slate-100">{{ $this->outlet->name }}</strong>. Ganti outlet lewat pemilih outlet di bagian atas.</p>
+            @can('inventory.transfer')
+                <x-feature-link :href="route('inventory.transfers')" wire:navigate class="inline-flex items-center gap-1.5 text-emerald-400 hover:text-emerald-300 font-semibold min-h-[44px] sm:min-h-0">
+                    <i data-lucide="arrow-left-right" class="w-3.5 h-3.5"></i> Transfer stok antar outlet
+                </x-feature-link>
+            @endcan
+        </div>
+    @endif
+
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
         <x-dashboard.stat title="Produk dilacak" :value="Num::quantity($summary['tracked'])" icon="package" />
         <x-dashboard.stat title="Stok menipis" :value="Num::quantity($summary['low'])" icon="triangle-alert" :tone="$summary['low'] > 0 ? 'amber' : 'slate'" />
@@ -59,7 +70,7 @@
                 </x-slot:header>
                 <tbody class="divide-y divide-slate-800/60">
                     @foreach ($products as $product)
-                        @php $stock = (float) $product->stock; @endphp
+                        @php $stock = $product->outletStock(); @endphp
                         <x-table.tr wire:key="stock-{{ $product->id }}">
                             <x-table.td>
                                 <div class="font-semibold text-slate-100">{{ $product->name }}</div>
@@ -75,7 +86,7 @@
                                 @endif
                                 <span class="text-slate-400">{{ $product->unit }}</span>
                             </x-table.td>
-                            <x-table.td align="right" class="tabular-nums text-slate-400">{{ Num::quantity($product->min_stock) }}</x-table.td>
+                            <x-table.td align="right" class="tabular-nums text-slate-400">{{ Num::quantity($product->outletMinStock()) }}</x-table.td>
                             <x-table.td align="right">
                                 <div class="flex items-center justify-end gap-1.5 flex-wrap">
                                     @if ($this->canAdjust())
@@ -99,7 +110,7 @@
             <div class="flex flex-wrap items-center gap-2 text-xs">
                 <span class="text-slate-400">Kartu stok:</span>
                 <span class="font-semibold text-slate-100">{{ $filteredProduct->name }}</span>
-                <span class="text-slate-400">· stok sekarang {{ Num::quantity($filteredProduct->stock) }} {{ $filteredProduct->unit }}</span>
+                <span class="text-slate-400">· stok sekarang {{ Num::quantity($filteredProduct->outletStock()) }} {{ $filteredProduct->unit }}</span>
                 <x-text-button size="sm" wire:click="$set('productFilter', null)">
                     <i data-lucide="x" class="w-3.5 h-3.5"></i> Semua produk
                 </x-text-button>
@@ -163,7 +174,7 @@
         @if ($product = $this->adjustingProduct)
             <form wire:submit="saveAdjustment" class="p-5 sm:p-6 space-y-4">
                 <x-modal-header :title="$product->name" icon="warehouse" closeable>
-                    Stok sistem saat ini <strong class="text-slate-200">{{ Num::quantity($product->stock) }} {{ $product->unit }}</strong>
+                    Stok sistem saat ini <strong class="text-slate-200">{{ Num::quantity($product->outletStock()) }} {{ $product->unit }}</strong>@if (app(\App\Support\CurrentOutlet::class)->isMultiOutlet() && $this->outlet) di {{ $this->outlet->name }}@endif
                 </x-modal-header>
 
                 <x-segmented class="w-full [&>*]:flex-1">
