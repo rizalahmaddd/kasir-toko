@@ -11,8 +11,8 @@
                 {{-- Ringkasan: titik fokus layar ini --}}
                 <div class="p-4 sm:p-6 space-y-4 md:border-r border-slate-800/80 bg-slate-950/40">
                     <div class="rounded-2xl bg-gradient-to-br from-slate-900 to-slate-800 border border-slate-700/60 p-4 sm:p-5 shadow-lg shadow-slate-950/40">
-                        <p class="text-xs font-medium text-slate-400">Total tagihan</p>
-                        <p class="text-3xl sm:text-4xl font-extrabold text-slate-50 tabular-nums tracking-tight mt-1" x-text="rupiah(total)"></p>
+                        <p class="text-xs font-medium text-slate-400" x-text="cart.customerOrder ? `Sisa bayar (DP ${rupiah(cart.customerOrder.deposit)} sudah diterima)` : 'Total tagihan'"></p>
+                        <p class="text-3xl sm:text-4xl font-extrabold text-slate-50 tabular-nums tracking-tight mt-1" x-text="rupiah(amountDue)"></p>
                         <p class="text-[11px] text-slate-400 mt-1" x-text="`${quantity(itemCount)} barang${cart.customer ? ' · ' + cart.customer.name : ''}`"></p>
                     </div>
 

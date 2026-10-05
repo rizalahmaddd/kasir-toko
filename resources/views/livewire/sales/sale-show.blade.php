@@ -62,6 +62,11 @@
                             class="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700 text-xs font-semibold">
                             <i data-lucide="message-circle" class="w-4 h-4"></i> WhatsApp
                         </a>
+                        @if ($this->canDeliver())
+                            <x-secondary-button size="sm" class="!min-h-[44px]" wire:click="openDelivery">
+                                <i data-lucide="truck" class="w-4 h-4"></i> Buat Surat Jalan
+                            </x-secondary-button>
+                        @endif
                     </div>
                 </div>
 
@@ -118,6 +123,9 @@
                                     <span class="sm:hidden"> · {{ Num::currency($item->price) }}</span>
                                     @if ($item->note) · <em>{{ $item->note }}</em> @endif
                                 </div>
+                                @if ($item->serials->isNotEmpty())
+                                    <div class="text-[11px] text-slate-300 font-mono">SN: {{ $item->serials->pluck('serial')->implode(', ') }}</div>
+                                @endif
                                 @if ($item->modifierSummary())
                                     <div class="text-[11px] text-sky-300/90">+ {{ $item->modifierSummary() }}{{ $item->modifiers_total > 0 ? ' ('.Num::currency($item->modifiers_total).'/porsi)' : '' }}</div>
                                 @endif
@@ -164,6 +172,8 @@
                                 {{ $payment->method->label() }}
                                 @if ($payment->kind === 'receivable')
                                     <span class="text-slate-400">· pelunasan {{ $payment->paid_at->translatedFormat('d M') }}</span>
+                                @elseif ($payment->kind === 'deposit')
+                                    <span class="text-slate-400">· uang muka pesanan</span>
                                 @endif
                                 @if ($payment->reference)
                                     <span class="block text-[11px] text-slate-400 font-mono">{{ $payment->reference }}</span>
@@ -187,6 +197,27 @@
                     </div>
                 @endif
             </div>
+
+            @if ($sale->deliveryNotes->isNotEmpty())
+                <div class="bg-slate-900/80 border border-slate-800/80 rounded-xl p-4 space-y-2.5 text-xs">
+                    <p class="text-[10px] uppercase font-bold text-slate-400">Surat jalan</p>
+                    @foreach ($sale->deliveryNotes as $note)
+                        <div wire:key="delivery-{{ $note->id }}" class="flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                                <a href="{{ route('delivery-notes.print', $note) }}" target="_blank" class="font-mono font-semibold text-slate-100 hover:text-emerald-300">{{ $note->number }}</a>
+                                <p class="text-slate-400 truncate">{{ $note->recipient }} · {{ $note->address }}</p>
+                            </div>
+                            @if ($note->isDelivered())
+                                <x-badge color="emerald">DITERIMA</x-badge>
+                            @elseif ($this->canDeliver())
+                                <x-text-button size="sm" tone="emerald" wire:click="markDelivered({{ $note->id }})">Tandai diterima</x-text-button>
+                            @else
+                                <x-badge color="sky">DIKIRIM</x-badge>
+                            @endif
+                        </div>
+                    @endforeach
+                </div>
+            @endif
 
             @if ($this->canCollect())
                 <x-primary-button type="button" class="w-full" wire:click="openCollect">
@@ -236,6 +267,52 @@
                     <x-secondary-button x-on:click="$dispatch('close')">Batal</x-secondary-button>
                     <x-primary-button wire:loading.attr="disabled">
                         <x-loading-label target="collect" loading="Menyimpan...">Simpan Pembayaran</x-loading-label>
+                    </x-primary-button>
+                </x-modal-actions>
+            </form>
+        </x-modal>
+    @endif
+
+    @if ($this->canDeliver())
+        <x-modal name="delivery-note" max-width="lg" focusable>
+            <form wire:submit="createDelivery" class="p-5 sm:p-6 space-y-4">
+                <x-modal-header title="Buat surat jalan" icon="truck" closeable>
+                    Barang diambil dari transaksi ini. Surat jalan dicetak tanpa harga.
+                </x-modal-header>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+                    <div>
+                        <x-input-label for="delivery-recipient" value="Penerima *" />
+                        <x-text-input wire:model="delivery.recipient" id="delivery-recipient" class="w-full" />
+                        <x-input-error :messages="$errors->get('delivery.recipient')" class="mt-1.5" />
+                    </div>
+                    <div>
+                        <x-input-label for="delivery-phone" value="Telepon" />
+                        <x-text-input wire:model="delivery.phone" id="delivery-phone" inputmode="tel" class="w-full" />
+                    </div>
+                </div>
+                <div>
+                    <x-input-label for="delivery-address" value="Alamat kirim *" />
+                    <x-textarea wire:model="delivery.address" id="delivery-address" rows="2" class="w-full" />
+                    <x-input-error :messages="$errors->get('delivery.address')" class="mt-1.5" />
+                </div>
+                <div>
+                    <x-input-label for="delivery-project" value="Proyek / keterangan" />
+                    <x-text-input wire:model="delivery.project" id="delivery-project" class="w-full" placeholder="Mis. Renovasi rumah Pak Budi" />
+                </div>
+                <div class="grid grid-cols-2 gap-3.5">
+                    <div>
+                        <x-input-label for="delivery-driver" value="Sopir" />
+                        <x-text-input wire:model="delivery.driver" id="delivery-driver" class="w-full" />
+                    </div>
+                    <div>
+                        <x-input-label for="delivery-vehicle" value="No. kendaraan" />
+                        <x-text-input wire:model="delivery.vehicle" id="delivery-vehicle" class="w-full font-mono uppercase" />
+                    </div>
+                </div>
+                <x-modal-actions>
+                    <x-secondary-button x-on:click="$dispatch('close')">Batal</x-secondary-button>
+                    <x-primary-button wire:loading.attr="disabled">
+                        <x-loading-label target="createDelivery" loading="Menyimpan...">Simpan Surat Jalan</x-loading-label>
                     </x-primary-button>
                 </x-modal-actions>
             </form>

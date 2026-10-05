@@ -305,8 +305,10 @@
                 $showTiers = \App\Support\Features::enabled('business.tiered-price');
                 $showModifiers = \App\Support\Features::enabled('business.modifiers');
                 $showComponents = \App\Support\Features::enabled('business.components') && ! $track_stock;
+                $showSerial = \App\Support\Features::enabled('business.serial-number');
+                $showVariants = \App\Support\Features::enabled('business.variants');
             @endphp
-            @if ($attributeFields || $showPharmacy || $showBatch || $showUnits || $showTiers || $showModifiers || $showComponents)
+            @if ($attributeFields || $showPharmacy || $showBatch || $showUnits || $showTiers || $showModifiers || $showComponents || $showSerial || $showVariants)
                 <div class="space-y-4 bg-slate-950/40 p-4 rounded-xl border border-slate-800/60">
                     <p class="text-[11px] font-bold uppercase tracking-wider text-emerald-400 pb-1.5 border-b border-slate-800/80">Khusus usaha</p>
 
@@ -410,6 +412,54 @@
                                     <x-icon-button icon="trash" :label="'Hapus satuan '.($row['name'] ?: ($index + 1))" tone="danger" wire:click="removeUnit({{ $index }})" />
                                 </div>
                             @endforeach
+                        </div>
+                    @endif
+
+                    @if ($showSerial)
+                        <div class="grid grid-cols-1 sm:grid-cols-[1fr_12rem] gap-3.5 items-start">
+                            <x-checkbox-card wire:model="track_serial" label="Catat nomor seri / IMEI" description="Setiap unit dicatat nomor serinya saat stok masuk dan dipilih kasir saat dijual. Butuh Lacak stok." />
+                            <div>
+                                <x-input-label for="warranty_days" value="Garansi (hari)" />
+                                <x-text-input wire:model="warranty_days" id="warranty_days" inputmode="numeric" class="w-full font-mono" placeholder="Tanpa garansi" />
+                                <x-input-error :messages="$errors->get('warranty_days')" class="mt-1.5" />
+                            </div>
+                        </div>
+                    @endif
+
+                    @if ($showVariants)
+                        <div class="space-y-2.5">
+                            <div class="flex items-center justify-between gap-3">
+                                <div>
+                                    <p class="text-xs font-semibold text-slate-200">Varian (ukuran, warna, dll.)</p>
+                                    <p class="text-[11px] text-slate-400">Setiap kombinasi jadi SKU sendiri dengan stok, harga, dan barcode masing-masing. Produk ini jadi induk dan tidak dijual langsung.</p>
+                                </div>
+                                <x-secondary-button size="xs" type="button" wire:click="addVariantOption" :disabled="count($variant_options) >= 3">
+                                    <i data-lucide="plus" class="w-3.5 h-3.5"></i> Tambah Pilihan
+                                </x-secondary-button>
+                            </div>
+                            @foreach ($variant_options as $index => $option)
+                                <div wire:key="variant-option-{{ $index }}" class="grid grid-cols-[9rem_1fr_auto] gap-2 items-start rounded-lg border border-slate-800/80 p-2.5">
+                                    <x-text-input wire:model="variant_options.{{ $index }}.name" aria-label="Nama pilihan" class="w-full" placeholder="Ukuran" />
+                                    <div>
+                                        <x-text-input wire:model="variant_options.{{ $index }}.values" aria-label="Nilai pilihan" class="w-full" placeholder="S, M, L, XL" />
+                                        <x-input-error :messages="$errors->get('variant_options.'.$index.'.name')" class="mt-1" />
+                                    </div>
+                                    <x-icon-button icon="trash" label="Hapus pilihan varian" tone="danger" wire:click="removeVariantOption({{ $index }})" />
+                                </div>
+                            @endforeach
+                            <x-input-error :messages="$errors->get('variant_options')" />
+                            @php $children = $this->variantChildren(); @endphp
+                            @if ($children->isNotEmpty())
+                                <div class="rounded-lg border border-slate-800/80 divide-y divide-slate-800/60 text-xs">
+                                    @foreach ($children as $child)
+                                        <div wire:key="variant-child-{{ $child['id'] }}" class="flex items-center justify-between gap-3 px-3 py-2">
+                                            <span class="text-slate-200">{{ $child['label'] }} <span class="font-mono text-slate-400">{{ $child['sku'] }}</span></span>
+                                            <span class="tabular-nums text-slate-300">{{ Num::currency($child['price']) }} · stok {{ Num::quantity($child['stock']) }}</span>
+                                        </div>
+                                    @endforeach
+                                </div>
+                                <p class="text-[11px] text-slate-400">Ubah harga, barcode, atau stok tiap varian dari daftar produk. Kombinasi yang dihapus dari pilihan ikut dihapus.</p>
+                            @endif
                         </div>
                     @endif
 

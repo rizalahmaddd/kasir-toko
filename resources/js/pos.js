@@ -33,7 +33,7 @@ function uuid() {
 }
 
 function emptyCart(orderType = null) {
-    return { uuid: uuid(), items: [], customer: null, discountType: null, discountValue: 0, note: '', prescription: null, prescriptionDraft: null, orderType, table: '', kitchenSent: {} };
+    return { uuid: uuid(), items: [], customer: null, discountType: null, discountValue: 0, note: '', prescription: null, prescriptionDraft: null, orderType, table: '', kitchenSent: {}, customerOrder: null };
 }
 
 function modifiersTotal(line) {
@@ -82,6 +82,8 @@ function posCashier(config) {
         holding: false,
 
         modPick: null,
+        variantPick: null,
+        serialPick: null,
 
         rx: { query: '', results: [], loading: false, tab: 'saved', draft: { doctor_name: '', patient_name: '', patient_age: '', doctor_sip: '', clinic_name: '' }, error: '' },
 
@@ -128,7 +130,9 @@ function posCashier(config) {
             window.addEventListener('online', () => (this.online = true));
             window.addEventListener('offline', () => (this.online = false));
 
-            if (this.cart.items.length) {
+            if (this.config.orderToLoad) {
+                this.loadOrder(this.config.orderToLoad);
+            } else if (this.cart.items.length) {
                 this.syncCart(true);
             }
         },
@@ -380,6 +384,11 @@ function posCashier(config) {
             return this.totals.total;
         },
 
+        // Yang masih harus dibayar di kasir: total dikurangi uang muka pesanan yang sedang dilunasi.
+        get amountDue() {
+            return Math.max(0, this.total - (this.cart.customerOrder?.deposit || 0));
+        },
+
         get itemCount() {
             return this.cart.items.reduce((sum, line) => sum + Number(line.quantity), 0);
         },
@@ -418,7 +427,16 @@ function posCashier(config) {
         },
 
         // Produk dengan grup pilihan tambahan membuka pemilih dulu; add() dipanggil lagi dengan pilihannya.
-        add(product, unitId = undefined, modifiers = null) {
+        add(product, unitId = undefined, modifiers = null, serials = null) {
+            if (this.config.variants && product.variants?.length) {
+                this.variantPick = { product };
+                openModal('pos-variants');
+                return;
+            }
+            if (this.config.serials && product.serial && serials === null) {
+                this.openSerialPicker(product, unitId, product.serial_code ? [product.serial_code] : []);
+                return;
+            }
             const groups = this.config.modifiers ? product.modifier_groups || [] : [];
             if (groups.length && modifiers === null) {
                 this.openModifierPicker(product, unitId);
@@ -429,10 +447,11 @@ function posCashier(config) {
             const unit = unitId !== undefined ? this.unitOf(product, unitId ?? product.unit_id) : (units.find((u) => u.default) ?? this.unitOf(product, product.unit_id));
             const factor = unit ? unit.factor : 1;
             const key = modifierKey(modifiers);
-            const line = this.cart.items.find((l) => l.product_id === product.id && (l.unit_id ?? null) === (unit?.id ?? null) && modifierKey(l.modifiers) === key && !l.note && !l.discount);
+            const line = serials ? null : this.cart.items.find((l) => l.product_id === product.id && (l.unit_id ?? null) === (unit?.id ?? null) && modifierKey(l.modifiers) === key && !l.note && !l.discount);
             const current = line ? Number(line.quantity) : 0;
+            const added = serials ? serials.length : 1;
 
-            if (!this.stockAllows(line, current + 1, product, factor)) {
+            if (!this.stockAllows(line, current + added, product, factor)) {
                 return;
             }
 
@@ -459,9 +478,11 @@ function posCashier(config) {
                     factor,
                     units,
                     price: unit ? unit.price : product.price,
-                    quantity: 1,
+                    quantity: added,
                     discount: 0,
                     note: '',
+                    serial: !!product.serial,
+                    serials: serials || [],
                     track: product.track,
                     stock: product.stock,
                     rx: !!product.rx,
@@ -472,6 +493,99 @@ function posCashier(config) {
             }
 
             navigator.vibrate?.(12);
+        },
+
+        pickVariant(child) {
+            closeModal('pos-variants');
+            this.variantPick = null;
+            this.add(child);
+        },
+
+        async openSerialPicker(product, unitId = undefined, preset = [], line = null) {
+            this.serialPick = { product, unitId, lineKey: line?.key ?? null, options: [], selected: [...(line?.serials || preset)], manual: '', loading: true, error: '' };
+            openModal('pos-serials');
+            try {
+                const taken = this.cart.items.filter((l) => l.product_id === product.id && l.key !== line?.key).flatMap((l) => l.serials || []);
+                const options = await this.$wire.availableSerials(product.id ?? product.product_id, '');
+                this.serialPick.options = options.filter((s) => !taken.includes(s));
+            } finally {
+                if (this.serialPick) {
+                    this.serialPick.loading = false;
+                }
+            }
+        },
+
+        toggleSerial(serial) {
+            const list = this.serialPick.selected;
+            const index = list.indexOf(serial);
+            index >= 0 ? list.splice(index, 1) : list.push(serial);
+        },
+
+        addManualSerial() {
+            const value = this.serialPick.manual.trim().toUpperCase();
+            if (value && !this.serialPick.selected.includes(value)) {
+                this.serialPick.selected.push(value);
+            }
+            this.serialPick.manual = '';
+        },
+
+        confirmSerials() {
+            const pick = this.serialPick;
+            if (!pick.selected.length) {
+                pick.error = 'Pilih atau scan minimal satu nomor seri.';
+                return;
+            }
+            closeModal('pos-serials');
+            if (pick.lineKey) {
+                const line = this.cart.items.find((l) => l.key === pick.lineKey);
+                if (line && this.stockAllows(line, pick.selected.length)) {
+                    line.serials = [...pick.selected];
+                    line.quantity = pick.selected.length;
+                }
+            } else {
+                this.add(pick.product, pick.unitId, null, [...pick.selected]);
+            }
+            this.serialPick = null;
+        },
+
+        editSerials(line) {
+            closeModal('pos-line');
+            this.openSerialPicker({ id: line.product_id, name: line.name }, line.unit_id ?? undefined, [], line);
+        },
+
+        async loadOrder(orderId) {
+            const order = await this.$wire.orderCart(orderId);
+            if (!order) {
+                notify('Pesanan tidak ditemukan atau sudah selesai.', 'error');
+                return;
+            }
+            if (this.cart.items.length && !this.cart.customerOrder) {
+                await this.holdCurrent(this.cart.customer?.name || 'Sebelum pelunasan');
+            }
+            this.cart = this.newCart();
+            for (const item of order.items) {
+                if (!item.product) {
+                    continue;
+                }
+                this.cart.items.push({
+                    key: uuid(), product_id: item.product.id, name: item.product.name, sku: item.product.sku, unit: item.product.unit, base_unit: item.product.unit,
+                    base_price: item.product.price, unit_id: null, factor: 1, units: [], price: item.product.price, quantity: item.quantity, discount: 0, note: item.note || '',
+                    track: item.product.track, stock: item.product.stock, rx: !!item.product.rx, tiers: item.product.tiers || [], modifiers: [], modifier_groups: [],
+                    serial: !!item.product.serial, serials: [],
+                });
+            }
+            this.cart.customer = order.customer ? { id: order.customer.id, name: order.customer.name } : null;
+            this.cart.customerOrder = { id: order.customer_order_id, number: order.number, deposit: order.deposit };
+            window.history.replaceState({}, '', window.location.pathname);
+            if (order.skipped.length) {
+                notify(`Tidak dimuat (bukan produk aktif): ${order.skipped.join(', ')}. Tambahkan manual bila perlu.`, 'error');
+            } else {
+                notify(`Pesanan ${order.number} dimuat. DP ${rupiah(order.deposit)} dipotong dari total.`);
+            }
+        },
+
+        clearCustomerOrder() {
+            this.cart.customerOrder = null;
         },
 
         openModifierPicker(product, unitId = undefined, line = null) {
@@ -558,6 +672,10 @@ function posCashier(config) {
         },
 
         increment(line) {
+            if (line.serial && this.config.serials) {
+                this.editSerials(line);
+                return;
+            }
             const next = Number(line.quantity) + 1;
             if (this.stockAllows(line, next)) {
                 if (this.config.allowNegative && line.track && (line.stock === null || line.stock <= 0 || next * (Number(line.factor) || 1) > line.stock)) {
@@ -573,6 +691,9 @@ function posCashier(config) {
             if (next <= 0) {
                 this.remove(line);
                 return;
+            }
+            if (line.serial && line.serials?.length) {
+                line.serials = line.serials.slice(0, next);
             }
             line.quantity = Math.round(next * 1000) / 1000;
         },
@@ -599,6 +720,8 @@ function posCashier(config) {
                 price: line.price,
                 modifiers: this.modifierNames(line),
                 hasModifierGroups: this.config.modifiers && (line.modifier_groups || []).length > 0,
+                serial: !!line.serial && this.config.serials,
+                serials: (line.serials || []).join(', '),
                 quantity: String(line.quantity).replace('.', ','),
                 discount: line.discount ? String(line.discount) : '',
                 note: line.note || '',
@@ -1052,6 +1175,12 @@ function posCashier(config) {
                 this.openPrescription();
                 return;
             }
+            const missingSerial = this.config.serials && this.cart.items.find((l) => l.serial && (l.serials || []).length !== Number(l.quantity));
+            if (missingSerial) {
+                notify(`Pilih nomor seri ${missingSerial.name} sebanyak jumlahnya.`, 'error');
+                this.editSerials(missingSerial);
+                return;
+            }
             this.pay = { method: 'cash', amount: '', reference: '', lines: [], credit: false, submitting: false, error: '', errorAction: null, result: null };
             openModal('pos-payment');
         },
@@ -1065,7 +1194,7 @@ function posCashier(config) {
         },
 
         get payRemaining() {
-            return Math.max(0, this.total - this.payLinesTotal);
+            return Math.max(0, this.amountDue - this.payLinesTotal);
         },
 
         get payNonCash() {
@@ -1081,18 +1210,18 @@ function posCashier(config) {
         },
 
         get payChange() {
-            return this.payNonCash > this.total ? 0 : Math.max(0, this.payTotal - this.total);
+            return this.payNonCash > this.amountDue ? 0 : Math.max(0, this.payTotal - this.amountDue);
         },
 
         get payShortfall() {
-            return Math.max(0, this.total - this.payTotal);
+            return Math.max(0, this.amountDue - this.payTotal);
         },
 
         get payProblem() {
             if (!this.pay) {
                 return '';
             }
-            if (this.payNonCash > this.total) {
+            if (this.payNonCash > this.amountDue) {
                 return 'Pembayaran non-tunai melebihi total. Non-tunai tidak punya kembalian.';
             }
             if (this.payShortfall > 0 && !this.pay.credit) {
@@ -1207,7 +1336,9 @@ function posCashier(config) {
                     discount: l.discount || 0,
                     note: l.note || null,
                     modifiers: (l.modifiers || []).map((m) => ({ id: m.id, name: m.name, price: m.price })),
+                    serials: l.serial ? l.serials || [] : undefined,
                 })),
+                customer_order_id: this.cart.customerOrder?.id ?? null,
                 order_type: this.config.orderType?.enabled ? this.cart.orderType : null,
                 table_label: this.config.orderType?.enabled && this.cart.orderType === 'dine_in' ? this.cart.table || null : null,
                 kitchen_sent: this.cart.kitchenSent || {},
@@ -1305,6 +1436,15 @@ function posCashier(config) {
                 });
                 this.pay.lines = [];
                 this.pay.amount = '';
+            } else if (['serial_unavailable', 'serial_required'].includes(reason)) {
+                const line = this.cart.items.find((l) => l.serial && (context.product_id ? l.product_id === context.product_id : (l.serials || []).some((s) => (context.serials || []).includes(s))));
+                closeModal('pos-payment');
+                if (line) {
+                    line.serials = (line.serials || []).filter((s) => !(context.serials || []).includes(s));
+                    this.editSerials(line);
+                }
+            } else if (reason === 'order_closed') {
+                this.cart.customerOrder = null;
             } else if (reason === 'modifier_unavailable') {
                 const ids = (context.modifier_ids || []).map(Number);
                 this.cart.items.forEach((l) => (l.modifiers = (l.modifiers || []).filter((m) => !ids.includes(m.id))));

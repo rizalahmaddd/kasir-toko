@@ -17,7 +17,7 @@ use Illuminate\Http\Resources\Json\JsonResource;
 class SaleItemResource extends JsonResource
 {
     /**
-     * @return array{id: int, product_id: int|null, product_name: string, sku: string|null, unit: string, quantity: numeric-string, price: int, discount_amount: int, total: int, note: string|null, product_unit_id: int|null, unit_factor: numeric-string, base_quantity: numeric-string, modifiers: list<array{id: int, name: string, price: int}>, modifiers_total: int}
+     * @return array{id: int, product_id: int|null, product_name: string, sku: string|null, unit: string, quantity: numeric-string, price: int, discount_amount: int, total: int, note: string|null, product_unit_id: int|null, unit_factor: numeric-string, base_quantity: numeric-string, modifiers: list<array{id: int, name: string, price: int}>, modifiers_total: int, serials: list<string>}
      */
     public function toArray(Request $request): array
     {
@@ -37,6 +37,7 @@ class SaleItemResource extends JsonResource
             'base_quantity' => number_format($this->baseQuantity(), 3, '.', ''),
             'modifiers' => array_values(array_map(fn (array $modifier) => ['id' => (int) ($modifier['id'] ?? 0), 'name' => (string) ($modifier['name'] ?? ''), 'price' => (int) ($modifier['price'] ?? 0)], array_filter($this->modifiers ?? [], 'is_array'))),
             'modifiers_total' => (int) $this->modifiers_total,
+            'serials' => $this->relationLoaded('serials') ? $this->serials->pluck('serial')->values()->all() : [],
         ];
     }
 }

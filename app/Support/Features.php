@@ -160,6 +160,26 @@ class Features
                     'description' => 'Harga satuan turun otomatis saat jumlah beli mencapai batas tertentu.',
                     'routes' => [],
                 ],
+                'variants' => [
+                    'label' => 'Varian Produk',
+                    'description' => 'Produk induk dengan kombinasi ukuran × warna (atau pilihan lain) sebagai SKU anak yang punya stok, harga, dan barcode sendiri.',
+                    'routes' => [],
+                ],
+                'serial-number' => [
+                    'label' => 'Nomor Seri / IMEI',
+                    'description' => 'Setiap unit dicatat nomor seri/IMEI-nya saat stok masuk dan dipilih saat dijual, lengkap dengan masa garansi di struk.',
+                    'routes' => ['inventory.serials*'],
+                ],
+                'pre-order' => [
+                    'label' => 'Pesanan & Servis',
+                    'description' => 'Pesanan dengan tanggal ambil dan uang muka (DP), atau tiket servis, yang dilunasi lewat kasir saat diambil.',
+                    'routes' => ['orders.*'],
+                ],
+                'delivery-note' => [
+                    'label' => 'Surat Jalan',
+                    'description' => 'Cetak surat jalan berisi barang dan alamat kirim untuk transaksi yang diantar, beserta status terkirim.',
+                    'routes' => ['delivery-notes.*'],
+                ],
             ],
         ],
         'reports' => [

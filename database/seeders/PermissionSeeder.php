@@ -82,6 +82,12 @@ class PermissionSeeder extends Seeder
                 'description' => 'Memverifikasi resep sehingga obat keras bisa diserahkan.',
             ],
         ],
+        'Pesanan' => [
+            'orders.manage' => [
+                'label' => 'Kelola Pesanan & Servis',
+                'description' => 'Mencatat pesanan/tiket servis, menerima uang muka, mengubah status, dan membatalkan pesanan.',
+            ],
+        ],
         'Dapur' => [
             'kitchen.view' => [
                 'label' => 'Layar Dapur',
@@ -137,13 +143,13 @@ class PermissionSeeder extends Seeder
             'settings.company.manage', 'settings.pos.manage',
             'users.manage',
             'pharmacy.prescription.view', 'pharmacy.prescription.manage',
-            'kitchen.view',
+            'kitchen.view', 'orders.manage',
         ],
         'kasir' => [
             'pos.sell', 'receivables.manage',
             'master-data.view',
             'pharmacy.prescription.view', 'pharmacy.prescription.manage',
-            'kitchen.view',
+            'kitchen.view', 'orders.manage',
         ],
         'staff' => [
             'master-data.view', 'inventory.manage', 'inventory.transfer',

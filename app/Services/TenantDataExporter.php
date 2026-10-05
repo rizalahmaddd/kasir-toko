@@ -6,6 +6,8 @@ use App\Models\CashMovement;
 use App\Models\CashShift;
 use App\Models\Category;
 use App\Models\Customer;
+use App\Models\CustomerOrder;
+use App\Models\DeliveryNote;
 use App\Models\Modifier;
 use App\Models\Outlet;
 use App\Models\Prescription;
@@ -14,11 +16,13 @@ use App\Models\ProductBatch;
 use App\Models\ProductComponent;
 use App\Models\ProductOutletPrice;
 use App\Models\ProductPriceTier;
+use App\Models\ProductSerial;
 use App\Models\ProductStock;
 use App\Models\ProductUnit;
 use App\Models\Sale;
 use App\Models\SaleItem;
 use App\Models\SalePayment;
+use App\Models\Scopes\OutletAccessScope;
 use App\Models\Setting;
 use App\Models\StockMovement;
 use App\Models\StockTransfer;
@@ -222,6 +226,27 @@ class TenantDataExporter
                 'headers' => ['Produk ID', 'Produk', 'Bahan ID', 'Bahan', 'Jumlah per Satuan'],
                 'count' => fn () => ProductComponent::query()->count(),
                 'rows' => fn () => ProductComponent::query()->with(['product', 'component'])->orderBy('product_id')->lazy()->map(fn (ProductComponent $c) => [$c->product_id, $c->product?->name, $c->component_id, $c->component?->name, $c->quantity]),
+            ],
+            'nomor_seri' => [
+                'label' => 'Nomor seri / IMEI',
+                'headers' => ['ID', 'Produk ID', 'Produk', 'Outlet', 'Nomor Seri', 'Status', 'Item Transaksi ID', 'Terjual'],
+                'count' => fn () => ProductSerial::query()->count(),
+                'rows' => fn () => ProductSerial::query()->with(['product', 'outlet'])->orderBy('id')->lazy()->map(fn (ProductSerial $s) => [$s->id, $s->product_id, $s->product?->name, $s->outlet?->name, $s->serial, $s->status, $s->sale_item_id, $s->sold_at]),
+            ],
+            'pesanan' => [
+                'label' => 'Pesanan & servis',
+                'headers' => ['ID', 'Nomor', 'Jenis', 'Status', 'Pelanggan', 'Telepon', 'Ambil', 'Perkiraan Total', 'DP', 'Perangkat', 'IMEI/SN', 'Keluhan', 'Catatan', 'Transaksi ID', 'Barang'],
+                'count' => fn () => CustomerOrder::query()->withoutGlobalScopes([OutletAccessScope::class])->count(),
+                'rows' => fn () => CustomerOrder::query()->withoutGlobalScopes([OutletAccessScope::class])->with('items')->orderBy('id')->lazy()->map(fn (CustomerOrder $o) => [
+                    $o->id, $o->number, $o->type, $o->status, $o->customer_name, $o->customer_phone, $o->pickup_at, $o->estimated_total, $o->deposit,
+                    $o->device, $o->device_serial, $o->complaint, $o->notes, $o->sale_id, $o->items->map(fn ($item) => "{$item->name} ({$item->quantity})")->implode('; '),
+                ]),
+            ],
+            'surat_jalan' => [
+                'label' => 'Surat jalan',
+                'headers' => ['ID', 'Nomor', 'Transaksi ID', 'Penerima', 'Telepon', 'Alamat', 'Proyek', 'Sopir', 'Kendaraan', 'Status', 'Diterima'],
+                'count' => fn () => DeliveryNote::query()->withoutGlobalScopes([OutletAccessScope::class])->count(),
+                'rows' => fn () => DeliveryNote::query()->withoutGlobalScopes([OutletAccessScope::class])->orderBy('id')->lazy()->map(fn (DeliveryNote $d) => [$d->id, $d->number, $d->sale_id, $d->recipient, $d->phone, $d->address, $d->project, $d->driver, $d->vehicle, $d->status, $d->delivered_at]),
             ],
             // Data pasien (UU PDP): hanya ikut bila pengekspor berizin melihat resep.
             ...(auth()->user()?->can('pharmacy.prescription.view') ? ['resep' => [

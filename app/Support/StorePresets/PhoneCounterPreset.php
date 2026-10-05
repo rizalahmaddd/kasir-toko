@@ -41,12 +41,13 @@ class PhoneCounterPreset extends StorePreset
                 ['Earphone', 15000, 35000, 'pcs', 3],
                 ['Tempered Glass', 5000, 20000, 'pcs', 10],
                 ['Softcase HP', 8000, 25000, 'pcs', 10],
-                ['Power Bank 10.000mAh', 110000, 165000, 'pcs', 2],
+                PresetProduct::make('Power Bank 10.000mAh', 110000, 165000, 'pcs', 2)->serial(180),
                 ['Kartu Memori 32GB', 45000, 75000, 'pcs', 3],
             ],
             'Jasa' => [
                 ['Jasa Pasang Tempered Glass', 0, 5000, 'pcs', null],
                 ['Jasa Instal Ulang HP', 0, 50000, 'pcs', null],
+                ['Jasa Servis HP', 0, 75000, 'pcs', null],
             ],
         ];
     }
@@ -67,7 +68,7 @@ class PhoneCounterPreset extends StorePreset
 
     public function capabilities(): array
     {
-        return ['business.product-attributes'];
+        return ['business.product-attributes', 'business.serial-number', 'business.pre-order'];
     }
 
     public function productAttributes(): array

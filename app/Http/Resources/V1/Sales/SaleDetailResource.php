@@ -2,6 +2,7 @@
 
 namespace App\Http\Resources\V1\Sales;
 
+use App\Http\Controllers\Api\V1\Sales\DeliveryNoteController;
 use App\Http\Resources\V1\UserSummaryResource;
 use App\Models\Sale;
 use App\Support\Receipt;
@@ -19,12 +20,12 @@ use Illuminate\Http\Resources\Json\JsonResource;
 class SaleDetailResource extends JsonResource
 {
     /**
-     * @return array{id: int, number: string, client_uuid: string|null, status: string, status_label: string, sold_at: string, outlet: array{id: int, name: string, code: string}|null, cashier: UserSummaryResource, customer: array{id: int, code: string, name: string, phone: string|null}|null, shift: array{id: int, number: string}|null, subtotal: int, discount_type: string|null, discount_value: numeric-string, discount_amount: int, tax_rate: numeric-string, tax_amount: int, service_charge_rate: numeric-string, service_charge_amount: int, order_type: string|null, order_type_label: string|null, table_label: string|null, queue_number: int|null, total: int, paid_amount: int, cash_received: int, change_amount: int, due_amount: int, note: string|null, items: list<SaleItemResource>, payments: list<SalePaymentResource>, voided_at: string|null, voided_by: UserSummaryResource|null, void_reason: string|null, prescription: array{id: int, number: string, doctor_name: string, patient_name: string|null}|null, flags: list<string>, flag_labels: list<string>, whatsapp_url: string, abilities: array{void: bool, collect_payment: bool}}
+     * @return array{id: int, number: string, client_uuid: string|null, status: string, status_label: string, sold_at: string, outlet: array{id: int, name: string, code: string}|null, cashier: UserSummaryResource, customer: array{id: int, code: string, name: string, phone: string|null}|null, shift: array{id: int, number: string}|null, subtotal: int, discount_type: string|null, discount_value: numeric-string, discount_amount: int, tax_rate: numeric-string, tax_amount: int, service_charge_rate: numeric-string, service_charge_amount: int, order_type: string|null, order_type_label: string|null, table_label: string|null, queue_number: int|null, total: int, paid_amount: int, cash_received: int, change_amount: int, due_amount: int, note: string|null, items: list<SaleItemResource>, payments: list<SalePaymentResource>, voided_at: string|null, voided_by: UserSummaryResource|null, void_reason: string|null, prescription: array{id: int, number: string, doctor_name: string, patient_name: string|null}|null, customer_order: array{id: int, number: string}|null, delivery_notes: list<array<string, mixed>>, flags: list<string>, flag_labels: list<string>, whatsapp_url: string, abilities: array{void: bool, collect_payment: bool}}
      */
     public function toArray(Request $request): array
     {
         $user = $request->user();
-        $this->resource->loadMissing(['items', 'payments.user', 'cashier', 'customer', 'shift', 'voider', 'outlet', 'prescription']);
+        $this->resource->loadMissing(['items.serials', 'payments.user', 'cashier', 'customer', 'shift', 'voider', 'outlet', 'prescription', 'deliveryNotes', 'customerOrder']);
 
         return [
             'id' => $this->id,
@@ -71,6 +72,8 @@ class SaleDetailResource extends JsonResource
                 'doctor_name' => $this->prescription->doctor_name,
                 'patient_name' => $user->can('pharmacy.prescription.view') ? $this->prescription->patient_name : null,
             ] : null,
+            'customer_order' => $this->customerOrder ? ['id' => $this->customerOrder->id, 'number' => $this->customerOrder->number] : null,
+            'delivery_notes' => $this->deliveryNotes->map(fn ($note) => DeliveryNoteController::payload($note))->values()->all(),
             'flags' => array_values($this->flags ?? []),
             'flag_labels' => $this->flagLabels(),
             'whatsapp_url' => Receipt::whatsappUrl($this->resource),

@@ -2,14 +2,18 @@
 
 namespace App\Services;
 
+use App\Models\CustomerOrder;
+use App\Models\DeliveryNote;
 use App\Models\ModifierGroup;
 use App\Models\Prescription;
 use App\Models\Product;
 use App\Models\ProductBatch;
 use App\Models\ProductComponent;
 use App\Models\ProductPriceTier;
+use App\Models\ProductSerial;
 use App\Models\ProductUnit;
 use App\Models\Sale;
+use App\Models\Scopes\OutletAccessScope;
 use App\Services\Pos\BatchService;
 use App\Support\Features;
 
@@ -59,6 +63,10 @@ class BusinessCapabilities
             'business.modifiers' => fn () => ModifierGroup::query()->exists(),
             'business.tiered-price' => fn () => ProductPriceTier::query()->exists(),
             'business.order-type' => fn () => Sale::query()->whereNotNull('order_type')->exists(),
+            'business.variants' => fn () => Product::query()->whereNotNull('parent_id')->exists(),
+            'business.serial-number' => fn () => ProductSerial::query()->exists(),
+            'business.pre-order' => fn () => CustomerOrder::query()->withoutGlobalScopes([OutletAccessScope::class])->exists(),
+            'business.delivery-note' => fn () => DeliveryNote::query()->withoutGlobalScopes([OutletAccessScope::class])->exists(),
         ];
 
         return array_keys(array_filter($checks, fn (callable $check) => $check()));

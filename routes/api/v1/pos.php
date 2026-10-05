@@ -16,6 +16,7 @@ Route::middleware('can:pos.sell')->group(function () {
         Route::get('categories', [CashierController::class, 'categories'])->name('categories');
         Route::get('products', [CashierController::class, 'products'])->name('products');
         Route::get('products/lookup', [CashierController::class, 'lookup'])->name('products.lookup');
+        Route::get('products/{product}/serials', [CashierController::class, 'serials'])->name('products.serials');
         Route::get('customers', [CashierController::class, 'customers'])->name('customers.index');
         Route::post('customers', [CashierController::class, 'storeCustomer'])->name('customers.store');
         Route::get('qris', [CashierController::class, 'qris'])->name('qris');

@@ -121,7 +121,8 @@ class StockController extends Controller
      *
      * `unit_id` (stok masuk/keluar) mengisi `quantity` dan `unit_cost` dalam satuan itu; disimpan dalam satuan
      * dasar. Produk ber-batch: stok masuk wajib `batch_number` (422 `batch_required`), `expires_at` opsional;
-     * stok keluar boleh memilih `batch_id`, tanpa itu diambil FEFO.
+     * stok keluar boleh memilih `batch_id`, tanpa itu diambil FEFO. Produk bernomor seri: stok masuk & keluar
+     * wajib `serials` sebanyak jumlah unit (422 `serial_required`/`serial_taken`/`serial_unavailable`); opname ditolak.
      */
     #[ApiResponse(StockMovementResource::class, status: 201)]
     public function adjust(StockAdjustmentRequest $request, StockService $stock): StockMovementResource
@@ -141,6 +142,7 @@ class StockController extends Controller
                 'number' => $data['batch_number'] ?? null,
                 'expires_at' => $data['expires_at'] ?? null,
                 'batch_id' => $data['batch_id'] ?? null,
+                'serials' => $data['serials'] ?? [],
             ],
         );
 

@@ -45,6 +45,11 @@ class Product extends Model
         'drug_class',
         'requires_prescription',
         'track_batch',
+        'parent_id',
+        'variant_options',
+        'variant_values',
+        'track_serial',
+        'warranty_days',
     ];
 
     /**
@@ -112,6 +117,55 @@ class Product extends Model
     public function units(): HasMany
     {
         return $this->hasMany(ProductUnit::class)->orderBy('sort_order')->orderBy('factor');
+    }
+
+    /**
+     * @return BelongsTo<Product, $this>
+     */
+    public function parent(): BelongsTo
+    {
+        return $this->belongsTo(Product::class, 'parent_id')->withTrashed();
+    }
+
+    /**
+     * SKU anak varian; produk induk tidak dijual langsung.
+     *
+     * @return HasMany<Product, $this>
+     */
+    public function variants(): HasMany
+    {
+        return $this->hasMany(Product::class, 'parent_id')->orderBy('name');
+    }
+
+    /**
+     * @return HasMany<ProductSerial, $this>
+     */
+    public function serials(): HasMany
+    {
+        return $this->hasMany(ProductSerial::class);
+    }
+
+    public function isVariantParent(): bool
+    {
+        return $this->variant_options !== null && $this->variant_options !== [];
+    }
+
+    /**
+     * Nomor seri dicatat untuk produk ini (kapabilitas menyala, stok dilacak).
+     */
+    public function tracksSerials(): bool
+    {
+        return $this->track_stock && $this->track_serial && Features::enabled('business.serial-number');
+    }
+
+    /**
+     * Label kombinasi varian, mis. "M / Merah".
+     */
+    public function variantLabel(): ?string
+    {
+        $values = array_filter(array_map(fn ($value) => is_scalar($value) ? (string) $value : null, $this->variant_values ?? []));
+
+        return $values === [] ? null : implode(' / ', $values);
     }
 
     /**
@@ -346,6 +400,10 @@ class Product extends Model
     protected function casts(): array
     {
         return [
+            'variant_options' => 'array',
+            'variant_values' => 'array',
+            'track_serial' => 'boolean',
+            'warranty_days' => 'integer',
             'cost_price' => 'integer',
             'price' => 'integer',
             'track_stock' => 'boolean',

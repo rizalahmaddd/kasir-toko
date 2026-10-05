@@ -10,6 +10,14 @@
                 <x-icon-button icon="x" label="Tutup" x-on:click="$dispatch('close')" class="-me-2 -mt-1.5" />
             </div>
 
+            <div x-show="editing.serial" x-cloak class="flex items-center gap-3 rounded-xl border border-slate-800 bg-slate-900/60 px-3 py-2.5">
+                <div class="min-w-0 flex-1">
+                    <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Nomor seri / IMEI</p>
+                    <p class="text-sm text-slate-100 font-mono truncate" x-text="editing.serials || 'Belum dipilih'"></p>
+                </div>
+                <x-secondary-button size="sm" @click="editSerials(cart.items.find((l) => l.key === editing.key))">Pilih Nomor Seri</x-secondary-button>
+            </div>
+
             <div x-show="editing.hasModifierGroups" x-cloak class="flex items-center gap-3 rounded-xl border border-slate-800 bg-slate-900/60 px-3 py-2.5">
                 <div class="min-w-0 flex-1">
                     <p class="text-[11px] font-semibold uppercase tracking-wider text-slate-400">Pilihan tambahan</p>
@@ -67,6 +75,59 @@
                 </x-secondary-button>
                 <x-primary-button>Simpan Perubahan</x-primary-button>
             </div>
+        </form>
+    </template>
+</x-modal>
+
+{{-- Pilih varian produk induk --}}
+<x-modal name="pos-variants" max-width="md">
+    <template x-if="variantPick">
+        <div class="p-5 sm:p-6 space-y-4">
+            <x-modal-header icon="layers" closeable>
+                <x-slot:title><span x-text="variantPick.product.name"></span></x-slot:title>
+                Pilih varian yang dibeli. Stok dihitung per varian.
+            </x-modal-header>
+            <div class="grid grid-cols-2 gap-2 max-h-[55vh] overflow-y-auto custom-scrollbar">
+                <template x-for="child in variantPick.product.variants" :key="child.id">
+                    <button type="button" @click="pickVariant(child)" :disabled="child.track && !config.allowNegative && child.stock <= 0"
+                        class="min-h-[56px] rounded-lg border border-slate-800 bg-slate-900 px-3 py-2 text-left hover:border-emerald-500/50 disabled:opacity-40 disabled:cursor-not-allowed focus:outline-none focus-visible:ring-2 focus-visible:ring-emerald-500/60">
+                        <span class="block text-[13px] font-semibold text-slate-100" x-text="child.variant || child.name"></span>
+                        <span class="block text-[11px] text-slate-400 tabular-nums" x-text="`${rupiah(child.price)} · stok ${child.track ? quantity(child.stock) : '∞'}`"></span>
+                    </button>
+                </template>
+            </div>
+        </div>
+    </template>
+</x-modal>
+
+{{-- Pilih nomor seri / IMEI --}}
+<x-modal name="pos-serials" max-width="md">
+    <template x-if="serialPick">
+        <form @submit.prevent="confirmSerials()" class="p-5 sm:p-6 space-y-4">
+            <x-modal-header icon="scan-barcode" closeable>
+                <x-slot:title><span x-text="serialPick.product.name"></span></x-slot:title>
+                Pilih unit yang diserahkan. Jumlah barang mengikuti banyaknya nomor seri.
+            </x-modal-header>
+            <div class="flex gap-2">
+                <x-text-input x-model="serialPick.manual" @keydown.enter.prevent="addManualSerial()" class="flex-1 font-mono" placeholder="Scan / ketik nomor seri" aria-label="Nomor seri" />
+                <x-secondary-button @click="addManualSerial()">Tambah</x-secondary-button>
+            </div>
+            <p x-show="serialPick.loading" class="text-xs text-slate-400">Memuat nomor seri…</p>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 max-h-[40vh] overflow-y-auto custom-scrollbar" x-show="serialPick.options.length || serialPick.selected.length">
+                <template x-for="serial in [...new Set([...serialPick.selected, ...serialPick.options])]" :key="serial">
+                    <label class="flex items-center gap-2.5 min-h-[44px] rounded-lg border px-3 text-sm font-mono cursor-pointer"
+                        :class="serialPick.selected.includes(serial) ? 'border-emerald-500/50 bg-emerald-500/10 text-emerald-300' : 'border-slate-800 text-slate-200'">
+                        <input type="checkbox" class="w-4 h-4 rounded border-slate-700 bg-slate-950 text-emerald-500 focus:ring-emerald-500" :checked="serialPick.selected.includes(serial)" @change="toggleSerial(serial)">
+                        <span x-text="serial"></span>
+                    </label>
+                </template>
+            </div>
+            <p x-show="!serialPick.loading && !serialPick.options.length && !serialPick.selected.length" class="text-xs text-amber-400">Tidak ada nomor seri tersedia di outlet ini. Daftarkan lewat halaman Nomor Seri atau Stok Masuk.</p>
+            <p x-show="serialPick.error" x-text="serialPick.error" class="text-xs text-rose-400"></p>
+            <x-modal-actions>
+                <x-secondary-button x-on:click="$dispatch('close')">Batal</x-secondary-button>
+                <x-primary-button><span x-text="`Pakai ${serialPick.selected.length} unit`"></span></x-primary-button>
+            </x-modal-actions>
         </form>
     </template>
 </x-modal>

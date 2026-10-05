@@ -97,6 +97,7 @@ class ProductController extends Controller
             $capabilityData->afterSave($product, $data);
 
             $initialStock = (float) ($data['stock'] ?? 0);
+            ProductCapabilityData::ensureInitialStockAllowed($product, $initialStock);
 
             if ($product->track_stock && $initialStock != 0.0) {
                 $stock->move($product, StockMovementType::Initial, $initialStock, $request->user(), null, 'Stok awal saat produk dibuat', $product->cost_price, null, [

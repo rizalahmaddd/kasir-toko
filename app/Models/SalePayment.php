@@ -22,6 +22,9 @@ class SalePayment extends Model
 
     public const KIND_RECEIVABLE = 'receivable';
 
+    /** Uang muka pesanan yang sudah diterima sebelumnya, dipakai saat pelunasan (tanpa shift: uangnya sudah masuk laci saat DP). */
+    public const KIND_DEPOSIT = 'deposit';
+
     protected $fillable = ['outlet_id', 'sale_id', 'cash_shift_id', 'user_id', 'kind', 'method', 'amount', 'reference', 'paid_at'];
 
     /**

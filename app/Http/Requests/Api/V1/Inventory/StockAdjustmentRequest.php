@@ -26,6 +26,8 @@ class StockAdjustmentRequest extends FormRequest
             'note' => ['nullable', 'required_if:type,stock_out', 'string', 'max:255'],
             'unit_id' => ['nullable', 'integer', TenantRule::exists('product_units', 'id')->where('product_id', $this->integer('product_id'))->whereNull('deleted_at')],
             'batch_number' => ['nullable', 'string', 'max:50'],
+            'serials' => ['nullable', 'array', 'max:500'],
+            'serials.*' => ['string', 'max:64'],
             'expires_at' => ['nullable', 'date'],
             'batch_id' => ['nullable', 'integer', TenantRule::exists('product_batches', 'id')->where('product_id', $this->integer('product_id'))],
         ];

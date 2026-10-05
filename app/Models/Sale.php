@@ -55,6 +55,7 @@ class Sale extends Model
         'queue_number',
         'service_charge_rate',
         'service_charge_amount',
+        'customer_order_id',
     ];
 
     /**
@@ -128,6 +129,22 @@ class Sale extends Model
         return $this->hasMany(KitchenTicket::class);
     }
 
+    /**
+     * @return BelongsTo<CustomerOrder, $this>
+     */
+    public function customerOrder(): BelongsTo
+    {
+        return $this->belongsTo(CustomerOrder::class);
+    }
+
+    /**
+     * @return HasMany<DeliveryNote, $this>
+     */
+    public function deliveryNotes(): HasMany
+    {
+        return $this->hasMany(DeliveryNote::class);
+    }
+
     public function orderType(): ?OrderType
     {
         return OrderType::tryFrom((string) $this->order_type);
@@ -151,6 +168,7 @@ class Sale extends Model
         'expired_batch_sold' => 'Batch kedaluwarsa terjual',
         'outlet_locked_sync' => 'Disinkron saat outlet terkunci',
         'modifier_snapshot' => 'Pilihan tambahan sudah berubah/dihapus saat disinkron',
+        'serial_unverified' => 'Nomor seri tidak ditemukan di stok saat disinkron',
     ];
 
     /**

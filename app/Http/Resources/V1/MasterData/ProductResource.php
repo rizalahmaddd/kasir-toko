@@ -20,6 +20,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
  * dan `requires_prescription` dipakai kapabilitas resep; `units` satuan jual lain (stok tetap satuan dasar).
  * `price_tiers` harga grosir satuan dasar (kosong bila Harga Grosir mati), `modifier_groups` pilihan tambahan
  * yang ditanyakan kasir (hanya grup & pilihan aktif), `components` bahan racikan per 1 satuan dasar.
+ * `variants` SKU anak (hanya untuk induk di katalog kasir; induk tidak bisa di-checkout), `track_serial` wajib memilih
+ * nomor seri saat dijual (`matched_serial` terisi bila lookup cocok dengan nomor seri).
  *
  * @mixin Product
  */
@@ -64,6 +66,25 @@ class ProductResource extends JsonResource
             'price_tiers' => Features::enabled('business.tiered-price') ? $this->priceTiers->map(fn ($tier) => ['min_quantity' => number_format((float) $tier->min_quantity, 3, '.', ''), 'price' => (int) $tier->price])->values()->all() : [],
             'modifier_groups' => Features::enabled('business.modifiers') ? ModifierService::payload($this->resource) : [],
             'modifier_group_ids' => Features::enabled('business.modifiers') ? $this->modifierGroups->pluck('id')->values()->all() : [],
+            'parent_id' => $this->parent_id,
+            'variant_label' => $this->variantLabel(),
+            'variant_options' => Features::enabled('business.variants') ? ($this->variant_options ?: []) : [],
+            'variants' => Features::enabled('business.variants') && $this->isVariantParent() && $this->relationLoaded('variants')
+                ? $this->variants->map(fn (Product $child) => [
+                    'id' => $child->id,
+                    'name' => $child->name,
+                    'label' => $child->variantLabel(),
+                    'sku' => $child->sku,
+                    'barcode' => $child->barcode,
+                    'price' => $child->effectivePrice(),
+                    'stock' => number_format($child->outletStock(), 3, '.', ''),
+                    'track_stock' => $child->track_stock,
+                    'track_serial' => $child->tracksSerials(),
+                ])->values()->all()
+                : [],
+            'track_serial' => $this->tracksSerials(),
+            'warranty_days' => $this->warranty_days,
+            'matched_serial' => $this->when($this->resource->getAttribute('matched_serial') !== null, fn () => (string) $this->resource->getAttribute('matched_serial')),
             'components' => Features::enabled('business.components') ? $this->components->map(fn ($component) => [
                 'component_id' => (int) $component->component_id,
                 'name' => $component->component?->name,

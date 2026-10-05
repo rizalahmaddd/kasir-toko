@@ -18,6 +18,7 @@ use App\Services\OutletService;
 use App\Services\Pos\StockService;
 use App\Services\ProductCapabilityData;
 use App\Services\ProductImportService;
+use App\Services\VariantService;
 use App\Support\CurrentOutlet;
 use App\Support\CurrentTenant;
 use App\Support\NumberFormatter;
@@ -122,6 +123,17 @@ class Products extends Component
      */
     public array $components = [];
 
+    /**
+     * Pilihan varian di produk induk, nilai dipisah koma (mis. Ukuran: S, M, L).
+     *
+     * @var list<array{name: string, values: string}>
+     */
+    public array $variant_options = [];
+
+    public bool $track_serial = false;
+
+    public string $warranty_days = '';
+
     /** @var TemporaryUploadedFile|null */
     public $image = null;
 
@@ -219,6 +231,27 @@ class Products extends Component
     {
         unset($this->price_tiers[$index]);
         $this->price_tiers = array_values($this->price_tiers);
+    }
+
+    public function addVariantOption(): void
+    {
+        if (count($this->variant_options) < 3) {
+            $this->variant_options[] = ['name' => '', 'values' => ''];
+        }
+    }
+
+    public function removeVariantOption(int $index): void
+    {
+        unset($this->variant_options[$index]);
+        $this->variant_options = array_values($this->variant_options);
+    }
+
+    /**
+     * @return \Illuminate\Support\Collection<int, array<string, mixed>>
+     */
+    public function variantChildren(): \Illuminate\Support\Collection
+    {
+        return $this->editingId ? VariantService::summary(Product::query()->findOrFail($this->editingId)) : collect();
     }
 
     public function addComponent(): void
@@ -352,6 +385,9 @@ class Products extends Component
             $this->saveOutletOverrides($product, $outlets, $stockService);
 
             $initialStock = (float) ($validated['stock'] ?? 0);
+            if (! $isEditing) {
+                ProductCapabilityData::ensureInitialStockAllowed($product, $initialStock);
+            }
             if (! $isEditing && $product->track_stock && $initialStock != 0.0) {
                 $stockService->move($product, StockMovementType::Initial, $initialStock, auth()->user(), null, 'Stok awal saat produk dibuat', $product->cost_price, null, [
                     'number' => $validated['initial_batch_number'] ?? null,
@@ -454,7 +490,7 @@ class Products extends Component
 
     protected function resetForm(): void
     {
-        $this->reset(['category_id', 'sku', 'barcode', 'name', 'cost_price', 'price', 'image', 'currentImageUrl', 'removeImage', 'outletPrices', 'outletMinStocks', 'custom_attributes', 'drug_class', 'requires_prescription', 'track_batch', 'initial_batch_number', 'initial_expires_at', 'units', 'price_tiers', 'modifier_group_ids', 'components']);
+        $this->reset(['category_id', 'sku', 'barcode', 'name', 'cost_price', 'price', 'image', 'currentImageUrl', 'removeImage', 'outletPrices', 'outletMinStocks', 'custom_attributes', 'drug_class', 'requires_prescription', 'track_batch', 'initial_batch_number', 'initial_expires_at', 'units', 'price_tiers', 'modifier_group_ids', 'components', 'variant_options', 'track_serial', 'warranty_days']);
         $this->unit = 'pcs';
         $this->track_stock = true;
         $this->stock = '0';
@@ -495,6 +531,9 @@ class Products extends Component
             'min_quantity' => rtrim(rtrim((string) $tier->min_quantity, '0'), '.'),
             'price' => (string) $tier->price,
         ])->all();
+        $this->variant_options = collect($record->variant_options ?? [])->map(fn (array $option) => ['name' => (string) $option['name'], 'values' => implode(', ', $option['values'] ?? [])])->all();
+        $this->track_serial = $record->track_serial;
+        $this->warranty_days = $record->warranty_days === null ? '' : (string) $record->warranty_days;
         $this->modifier_group_ids = $record->modifierGroups()->pluck('modifier_groups.id')->map(fn ($id) => (string) $id)->all();
         $this->components = $record->components()->get()->map(fn ($component) => [
             'component_id' => (string) $component->component_id,

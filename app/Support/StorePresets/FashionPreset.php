@@ -15,7 +15,7 @@ class FashionPreset extends StorePreset
     {
         return [
             'Atasan Pria' => [
-                ['Kaos Polos Cotton Combed 30s', 32000, 65000, 'pcs', 6],
+                PresetProduct::make('Kaos Polos Cotton Combed 30s', 32000, 65000, 'pcs', 6)->variants(['Ukuran' => ['S', 'M', 'L', 'XL'], 'Warna' => ['Hitam', 'Putih']]),
                 ['Kemeja Flanel Pria', 65000, 135000, 'pcs', 3],
                 ['Kemeja Batik Lengan Pendek', 75000, 150000, 'pcs', 3],
                 ['Polo Shirt Pria', 55000, 110000, 'pcs', 3],
@@ -26,7 +26,7 @@ class FashionPreset extends StorePreset
                 ['Cardigan Rajut', 55000, 115000, 'pcs', 3],
             ],
             'Bawahan' => [
-                ['Celana Jeans Pria', 95000, 189000, 'pcs', 3],
+                PresetProduct::make('Celana Jeans Pria', 95000, 189000, 'pcs', 3)->variants(['Ukuran' => ['28', '30', '32', '34']]),
                 ['Celana Chino Pria', 75000, 149000, 'pcs', 3],
                 ['Celana Kulot Wanita', 50000, 99000, 'pcs', 3],
                 ['Rok Plisket', 45000, 95000, 'pcs', 3],
@@ -66,7 +66,7 @@ class FashionPreset extends StorePreset
 
     public function capabilities(): array
     {
-        return ['business.product-attributes'];
+        return ['business.product-attributes', 'business.variants'];
     }
 
     public function productAttributes(): array

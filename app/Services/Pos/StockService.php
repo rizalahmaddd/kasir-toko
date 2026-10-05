@@ -22,7 +22,7 @@ use Illuminate\Support\Facades\DB;
 
 class StockService
 {
-    public function __construct(private BatchService $batches) {}
+    public function __construct(private BatchService $batches, private SerialService $serials) {}
 
     /**
      * Mutasi stok di satu outlet untuk produk yang sudah dikunci (lockForUpdate) oleh pemanggil.
@@ -186,7 +186,10 @@ class StockService
      * beli dikonversi ke satuan dasar. Stok masuk dengan harga beli memperbarui HPP (satu per produk)
      * dengan rata-rata tertimbang dari stok total semua outlet.
      *
-     * @param  array{number?: ?string, expires_at?: ?string, batch_id?: ?int}  $batch
+     * Produk bernomor seri wajib menyebut nomor serinya ($batch['serials']) untuk stok masuk & keluar, dan
+     * tidak bisa diopname langsung.
+     *
+     * @param  array{number?: ?string, expires_at?: ?string, batch_id?: ?int, serials?: list<string>}  $batch
      */
     public function adjust(Product $product, StockMovementType $type, float $quantity, User $user, ?string $note = null, ?int $unitCost = null, ?int $outletId = null, ?ProductUnit $unit = null, array $batch = []): StockMovement
     {
@@ -219,6 +222,10 @@ class StockService
                 throw new PosException("Isi nomor batch untuk {$locked->name}. Tanggal kedaluwarsa boleh dikosongkan kalau barangnya tidak punya.", 'batch_required');
             }
 
+            if ($type === StockMovementType::Opname && $locked->tracksSerials()) {
+                throw new PosException("{$locked->name} memakai nomor seri. Catat selisihnya lewat Stok Masuk atau Stok Keluar dengan nomor serinya.", 'serial_required');
+            }
+
             $outletStock = (float) $this->lockStock($locked, $outletId)->stock;
 
             if ($type === StockMovementType::Opname) {
@@ -245,6 +252,13 @@ class StockService
             }
 
             $movement = $this->move($locked, $type, $delta, $user, null, $note, $unitCost, $outletId, $batch);
+
+            if ($locked->tracksSerials()) {
+                $type === StockMovementType::StockIn
+                    ? $this->serials->receive($locked, $outletId, $batch['serials'] ?? [], $delta)
+                    : $this->serials->remove($locked, $outletId, $batch['serials'] ?? [], -$delta);
+            }
+
             ProductChanged::dispatch($locked);
 
             return $movement;

@@ -50,6 +50,12 @@
                 <span>{{ Num::quantity($item->quantity) }}{{ $item->product_unit_id ? ' '.$item->unit : '' }} x {{ number_format($item->price, 0, ',', '.') }}</span>
                 <span>{{ number_format($item->total + $item->discount_amount, 0, ',', '.') }}</span>
             </div>
+            @if ($item->serials->isNotEmpty())
+                <div class="muted">&nbsp; SN: {{ $item->serials->pluck('serial')->implode(', ') }}</div>
+                @if ($item->product?->warranty_days)
+                    <div class="muted">&nbsp; Garansi s/d {{ $sale->sold_at->copy()->addDays($item->product->warranty_days)->format('d/m/Y') }}</div>
+                @endif
+            @endif
             @foreach ($item->modifiers ?? [] as $modifier)
                 <div class="row muted"><span>&nbsp; + {{ $modifier['name'] ?? '' }}</span><span>{{ ($modifier['price'] ?? 0) > 0 ? number_format($modifier['price'], 0, ',', '.') : '' }}</span></div>
             @endforeach
@@ -82,6 +88,9 @@
     <div class="row bold big"><span>TOTAL</span><span>{{ Num::currency($sale->total) }}</span></div>
 
     <hr class="sep">
+    @foreach ($sale->payments->where('kind', 'deposit') as $payment)
+        <div class="row"><span>DP {{ $payment->reference }}</span><span>{{ number_format($payment->amount, 0, ',', '.') }}</span></div>
+    @endforeach
     @foreach ($sale->payments->where('kind', 'sale') as $payment)
         <div class="row">
             <span>{{ $payment->method->label() }}</span>

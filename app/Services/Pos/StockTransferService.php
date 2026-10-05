@@ -26,6 +26,7 @@ class StockTransferService
     public function __construct(
         private StockService $stock,
         private DocumentNumberGenerator $numbers,
+        private SerialService $serials,
     ) {}
 
     /**
@@ -81,6 +82,11 @@ class StockTransferService
                 $out = $this->stock->move($product, StockMovementType::TransferOut, -$quantity, $user, $transfer, "{$transfer->number} ke {$to->name}", $product->cost_price, $from->id);
                 $this->stock->move($product, StockMovementType::TransferIn, $quantity, $user, $transfer, "{$transfer->number} dari {$from->name}", $product->cost_price, $to->id, $this->lotsFrom($out));
 
+                // Unit bernomor seri ikut pindah, yang paling lama masuk lebih dulu.
+                if ($product->tracksSerials()) {
+                    $this->serials->transfer($product, $from->id, $to->id, $quantity);
+                }
+
                 ProductChanged::dispatch($product);
             }
 
@@ -128,6 +134,10 @@ class StockTransferService
 
                 $out = $this->stock->move($product, StockMovementType::TransferOut, -$quantity, $user, $locked, "Batal {$locked->number}", $item->unit_cost, $to->id);
                 $this->stock->move($product, StockMovementType::TransferIn, $quantity, $user, $locked, "Batal {$locked->number}", $item->unit_cost, $from->id, $this->lotsFrom($out));
+
+                if ($product->tracksSerials()) {
+                    $this->serials->transfer($product, $to->id, $from->id, $quantity);
+                }
             }
 
             $locked->update([

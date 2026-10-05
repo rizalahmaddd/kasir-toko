@@ -12,9 +12,11 @@ use App\Http\Resources\V1\Pos\CustomerOptionResource;
 use App\Http\Resources\V1\Pos\PosConfigResource;
 use App\Http\Resources\V1\Pos\QrisResource;
 use App\Http\Resources\V1\Sales\SaleDetailResource;
+use App\Livewire\Pos\Cashier;
 use App\Models\Category;
 use App\Models\Customer;
 use App\Models\Product;
+use App\Models\ProductSerial;
 use App\Models\ProductUnit;
 use App\Models\Setting;
 use App\Services\DocumentNumberGenerator;
@@ -28,6 +30,7 @@ use App\Support\OpenApi\Attributes\ApiTag;
 use App\Support\PosSettings;
 use App\Support\Qris;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Database\Eloquent\Collection as EloquentCollection;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Support\Facades\Gate;
@@ -160,6 +163,10 @@ class CashierController extends Controller
             'order_type_enabled' => Features::enabled('business.order-type'),
             'modifiers_enabled' => Features::enabled('business.modifiers'),
             'tiered_price_enabled' => Features::enabled('business.tiered-price'),
+            'variants_enabled' => Features::enabled('business.variants'),
+            'serials_enabled' => Features::enabled('business.serial-number'),
+            'pre_order_enabled' => Features::enabled('business.pre-order') && $user->can('orders.manage'),
+            'delivery_note_enabled' => Features::enabled('business.delivery-note'),
         ]);
     }
 
@@ -201,11 +208,14 @@ class CashierController extends Controller
             ->withOutletData()
             ->with(['category', 'units', 'priceTiers', 'modifierGroups.modifiers', 'components.component'])
             ->where('is_active', true)
+            ->when($ids === null && Features::enabled('business.variants'), fn (Builder $query) => $query->whereNull('parent_id'))
             ->search($request->query('search'))
             ->when($request->integer('category_id'), fn (Builder $query, int $categoryId) => $query->where('category_id', $categoryId))
             ->when($ids !== null, fn (Builder $query) => $query->whereIn('products.id', $ids))
             ->orderBy('name')
             ->paginate($ids !== null ? 300 : $this->perPage($request, 48));
+
+        Cashier::withVariants($records->getCollection());
 
         return ProductResource::collection($records);
     }
@@ -214,7 +224,7 @@ class CashierController extends Controller
      * Cari produk dari barcode/SKU.
      *
      * Untuk scanner: barcode produk dicocokkan dulu, lalu barcode satuan jual (`matched_unit_id` menunjuk
-     * satuan yang discan), lalu SKU. 404 bila tidak ada produk aktif.
+     * satuan yang discan), lalu SKU, lalu nomor seri/IMEI yang tersedia (`matched_serial`). 404 bila tidak ada produk aktif.
      */
     #[ApiQuery('code', description: 'Hasil scan barcode atau SKU.', required: true)]
     public function lookup(Request $request): ProductResource
@@ -228,7 +238,26 @@ class CashierController extends Controller
             $product = $query()->whereKey($unit->product_id)->first()?->setAttribute('matched_unit_id', $unit->id);
         }
 
-        return new ProductResource($product ?? $query()->where('sku', $code)->firstOrFail());
+        $product ??= $query()->where('sku', $code)->first();
+
+        if (! $product && Features::enabled('business.serial-number') && ($serial = ProductSerial::query()->available()->where('outlet_id', app(CurrentOutlet::class)->idOrPrimary())->where('serial', mb_strtoupper($code))->first())) {
+            $product = $query()->whereKey($serial->product_id)->first()?->setAttribute('matched_serial', $serial->serial);
+        }
+
+        abort_if($product === null, 404);
+
+        return new ProductResource(Cashier::withVariants(new EloquentCollection([$product]))->first());
+    }
+
+    /**
+     * Nomor seri tersedia.
+     *
+     * Unit produk ini yang masih ada di stok outlet aktif (maks. 100), untuk dipilih saat menjual.
+     */
+    #[ApiQuery('search', description: 'Sebagian nomor seri.')]
+    public function serials(Request $request, Product $product): array
+    {
+        return ['data' => app(Cashier::class)->availableSerials($product->id, (string) $request->query('search', ''))];
     }
 
     /**
@@ -329,6 +358,11 @@ class CashierController extends Controller
      * tiket dapur hanya berisi tambahan baru. Pilihan tambahan: `items.*.modifiers` berisi `{id, name, price}`;
      * penolakan `modifier_unavailable` (context.modifier_ids), `modifier_required`, dan perubahan harga di
      * context.modifier_prices. Perubahan harga satuan dasar mengirim `base_price` & `tiers` di context.prices.
+     *
+     * Varian: induk (`variants` tidak kosong) ditolak 422 `variant_required`; jual SKU anaknya. Nomor seri: baris produk
+     * `track_serial` wajib `items.*.serials` sebanyak quantity (`serial_required`, `serial_unavailable`; offline diterima &
+     * ditandai `serial_unverified`). Pelunasan pesanan: kirim `customer_order_id`; DP pesanan dipotong dari total, jadi
+     * `payments` cukup menutup sisanya (`order_closed`, `deposit_exceeds_total`).
      *
      * Penolakan bisnis dikembalikan 422 dengan `reason`: `no_shift`, `forbidden_discount`,
      * `unavailable` (context.product_ids), `price_changed` (context.prices), `insufficient_stock`

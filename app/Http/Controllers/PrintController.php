@@ -4,6 +4,8 @@ namespace App\Http\Controllers;
 
 use App\Models\CashShift;
 use App\Models\Customer;
+use App\Models\CustomerOrder;
+use App\Models\DeliveryNote;
 use App\Models\KitchenTicket;
 use App\Models\Sale;
 use App\Support\CurrentOutlet;
@@ -32,7 +34,7 @@ class PrintController extends Controller
         $user = $request->user();
         abort_unless($sale->user_id === $user->id || $user->can('sales.view'), 403);
 
-        $sale->load('items.product', 'payments', 'cashier', 'customer', 'outlet');
+        $sale->load('items.product', 'items.serials', 'payments', 'cashier', 'customer', 'outlet');
 
         // Pajak, header, footer, dan QRIS struk mengikuti outlet transaksi, bukan outlet yang sedang dipilih.
         app(CurrentOutlet::class)->set($sale->outlet_id);
@@ -60,6 +62,24 @@ class PrintController extends Controller
             'autoPrint' => $request->boolean('print') || $request->boolean('embed'),
             'embedded' => $request->boolean('embed'),
         ]);
+    }
+
+    public function deliveryNote(Request $request, DeliveryNote $note): View
+    {
+        $user = $request->user();
+        abort_unless($note->sale->user_id === $user->id || $user->can('sales.view'), 403);
+
+        $note->load('sale.items.serials');
+
+        return view('print.delivery-note', ['note' => $note]);
+    }
+
+    public function customerOrder(CustomerOrder $order): View
+    {
+        $order->load('items', 'payments', 'creator');
+        app(CurrentOutlet::class)->set($order->outlet_id);
+
+        return view('print.customer-order', ['order' => $order, 'identity' => OutletIdentity::for($order->outlet)]);
     }
 
     public function shift(Request $request, CashShift $cashShift): View

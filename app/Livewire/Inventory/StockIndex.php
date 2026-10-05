@@ -65,6 +65,8 @@ class StockIndex extends Component
 
     public string $adjustBatchId = '';
 
+    public string $adjustSerials = '';
+
     public function mount(): void
     {
         if ($this->productFilter) {
@@ -95,7 +97,7 @@ class StockIndex extends Component
         $this->adjustQuantity = $type === 'opname' ? self::plainQuantity($product->outletStock()) : '';
         $this->adjustCost = $type === 'stock_in' && $product->cost_price ? (string) $product->cost_price : '';
         $this->adjustNote = '';
-        $this->reset('adjustUnitId', 'adjustBatchNumber', 'adjustExpiresAt', 'adjustBatchId');
+        $this->reset('adjustUnitId', 'adjustBatchNumber', 'adjustExpiresAt', 'adjustBatchId', 'adjustSerials');
         unset($this->adjustingProduct, $this->adjustingBatches);
         $this->dispatch('open-modal', 'stock-adjust');
     }
@@ -166,6 +168,7 @@ class StockIndex extends Component
             'adjustBatchNumber' => ['nullable', 'string', 'max:50'],
             'adjustExpiresAt' => ['nullable', 'date'],
             'adjustBatchId' => ['nullable', TenantRule::exists('product_batches', 'id')->where('product_id', $this->adjustingId)],
+            'adjustSerials' => ['nullable', 'string', 'max:20000'],
         ], [
             'adjustQuantity.required' => 'Isi jumlahnya.',
             'adjustNote.required' => 'Tulis alasan stok keluar, mis. rusak, kedaluwarsa, dipakai sendiri.',
@@ -188,10 +191,11 @@ class StockIndex extends Component
                     'number' => $validated['adjustBatchNumber'] ?: null,
                     'expires_at' => $validated['adjustExpiresAt'] ?: null,
                     'batch_id' => $validated['adjustBatchId'] ? (int) $validated['adjustBatchId'] : null,
+                    'serials' => preg_split('/[\r\n,;]+/', (string) $validated['adjustSerials']) ?: [],
                 ],
             );
         } catch (PosException $exception) {
-            $this->addError('adjustQuantity', $exception->getMessage());
+            $this->addError(str_starts_with((string) $exception->reason, 'serial') ? 'adjustSerials' : 'adjustQuantity', $exception->getMessage());
 
             return;
         }

@@ -268,6 +268,14 @@
                     <p class="text-[11px] text-slate-400 -mt-2">Kalau diisi, HPP produk dihitung ulang dengan rata-rata tertimbang.</p>
                 @endif
 
+                @if ($product->tracksSerials() && $adjustType !== 'opname')
+                    <div>
+                        <x-input-label for="adjustSerials" :value="$adjustType === 'stock_in' ? 'Nomor seri / IMEI unit yang masuk *' : 'Nomor seri / IMEI unit yang keluar *'" />
+                        <x-textarea wire:model="adjustSerials" id="adjustSerials" rows="4" class="w-full font-mono" placeholder="Satu nomor per baris, jumlahnya sama dengan jumlah unit" />
+                        <x-input-error :messages="$errors->get('adjustSerials')" class="mt-1.5" />
+                    </div>
+                @endif
+
                 @if ($product->tracksBatches())
                     @if ($adjustType === 'stock_in')
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-3.5">

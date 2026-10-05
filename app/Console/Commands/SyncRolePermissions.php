@@ -20,6 +20,8 @@ class SyncRolePermissions extends Command
 
     public const KITCHEN_PERMISSIONS = ['kitchen.view'];
 
+    public const ORDER_PERMISSIONS = ['orders.manage'];
+
     protected $signature = 'saas:sync-role-permissions
                             {permission?* : Izin yang ditambahkan ke peran bawaan (default: izin outlet)}';
 

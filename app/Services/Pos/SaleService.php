@@ -3,6 +3,7 @@
 namespace App\Services\Pos;
 
 use App\Enums\CashMovementType;
+use App\Enums\CustomerOrderStatus;
 use App\Enums\OrderType;
 use App\Enums\PaymentMethod;
 use App\Enums\SaleStatus;
@@ -12,6 +13,7 @@ use App\Events\SaleVoided;
 use App\Models\CashMovement;
 use App\Models\CashShift;
 use App\Models\Customer;
+use App\Models\CustomerOrder;
 use App\Models\Modifier;
 use App\Models\Outlet;
 use App\Models\Product;
@@ -23,6 +25,7 @@ use App\Models\ProductUnit;
 use App\Models\Sale;
 use App\Models\SaleItemComponent;
 use App\Models\SalePayment;
+use App\Models\Scopes\OutletAccessScope;
 use App\Models\User;
 use App\Services\DocumentNumberGenerator;
 use App\Support\CurrentOutlet;
@@ -46,6 +49,7 @@ class SaleService
         private PrescriptionService $prescriptions,
         private ModifierService $modifiers,
         private KitchenTicketService $kitchen,
+        private SerialService $serials,
     ) {}
 
     /**
@@ -163,6 +167,10 @@ class SaleService
                 continue;
             }
 
+            if (! $offline && $product->isVariantParent() && Features::enabled('business.variants')) {
+                throw new PosException("Pilih varian {$product->name} dulu (mis. ukuran atau warna).", 'variant_required', ['product_id' => $product->id]);
+            }
+
             $unit = $unitOf($item);
 
             if (isset($item['unit_id']) && (! $unit || $unit->product_id !== $product->id || ($unit->trashed() && ! $offline))) {
@@ -243,7 +251,17 @@ class SaleService
             throw new PosException('Total di layar berbeda dengan perhitungan sistem ('.NumberFormatter::currency($totals['total']).'). Muat ulang halaman kasir lalu coba lagi.', 'total_mismatch');
         }
 
-        $payments = $this->resolvePayments($data['payments'] ?? [], $totals['total']);
+        $order = isset($data['customer_order_id']) ? $this->lockOrder((int) $data['customer_order_id'], $offline) : null;
+        $depositRows = $order ? $order->payments()->get()->groupBy(fn ($payment) => $payment->method->value)->map(fn ($rows) => (int) $rows->sum('amount'))->filter(fn (int $amount) => $amount > 0) : collect();
+        $deposit = (int) $depositRows->sum();
+
+        if ($deposit > $totals['total'] && ! $offline) {
+            throw new PosException('Uang muka pesanan ('.NumberFormatter::currency($deposit).') melebihi total belanja. Tambahkan barang pesanannya atau kembalikan sebagian DP dari halaman Pesanan.', 'deposit_exceeds_total');
+        }
+
+        $deposit = min($deposit, $totals['total']);
+        $payments = $this->resolvePayments($data['payments'] ?? [], $totals['total'] - $deposit);
+        $payments['paid'] += $deposit;
 
         if ($payments['due'] > 0) {
             if (! PosSettings::allowCredit()) {
@@ -283,6 +301,7 @@ class SaleService
             'order_type' => $orderType,
             'table_label' => $tableLabel,
             'queue_number' => $orderType !== null ? $this->nextQueueNumber($outletId) : null,
+            'customer_order_id' => $order?->id,
         ]);
 
         $flags = [...$prescription['flags'], ...$modifierLines['flags']];
@@ -338,6 +357,10 @@ class SaleService
                     foreach ($movement->batchLines as $batchLine) {
                         $saleItem->batches()->create(['product_batch_id' => $batchLine->product_batch_id, 'quantity' => abs((float) $batchLine->quantity)]);
                     }
+
+                    if ($target->tracksSerials() && ! $this->serials->sell($target, $outletId, (array) ($item['serials'] ?? []), $demand['quantity'], $saleItem, $offline)) {
+                        $flags[] = 'serial_unverified';
+                    }
                 } else {
                     $saleItem->components()->create(['product_id' => $target->id, 'stock_movement_id' => $movement->id, 'quantity' => $demand['quantity'], 'source' => $demand['source']]);
                 }
@@ -361,6 +384,27 @@ class SaleService
             Log::warning('Transaksi offline ditandai untuk ditinjau.', ['sale' => $sale->number, 'flags' => $sale->flags]);
         }
 
+        $left = $deposit;
+        foreach ($depositRows as $method => $amount) {
+            $applied = min($amount, $left);
+            $left -= $applied;
+
+            if ($applied > 0) {
+                $sale->payments()->create([
+                    'outlet_id' => $outletId,
+                    'cash_shift_id' => null,
+                    'user_id' => $cashier->id,
+                    'kind' => SalePayment::KIND_DEPOSIT,
+                    'method' => $method,
+                    'amount' => $applied,
+                    'reference' => $order->number,
+                    'paid_at' => $now,
+                ]);
+            }
+        }
+
+        $order?->update(['status' => CustomerOrderStatus::PickedUp, 'sale_id' => $sale->id, 'completed_at' => $now]);
+
         foreach ($payments['rows'] as $payment) {
             $sale->payments()->create([
                 'outlet_id' => $outletId,
@@ -379,6 +423,27 @@ class SaleService
         }
 
         return $sale;
+    }
+
+    /**
+     * Pesanan yang dilunasi lewat checkout ini. Transaksi offline atas pesanan yang sudah selesai/dibatalkan
+     * tetap dicatat, hanya tanpa tautan pesanan.
+     *
+     * @throws PosException
+     */
+    private function lockOrder(int $orderId, bool $offline): ?CustomerOrder
+    {
+        $order = CustomerOrder::query()->withoutGlobalScope(OutletAccessScope::class)->whereKey($orderId)->lockForUpdate()->first();
+
+        if ($order && $order->isOpen()) {
+            return $order;
+        }
+
+        if ($offline) {
+            return null;
+        }
+
+        throw new PosException('Pesanan ini sudah selesai atau dibatalkan. Lepaskan pesanan dari keranjang.', 'order_closed');
     }
 
     /**
@@ -501,6 +566,9 @@ class SaleService
             'table_label' => ['nullable', 'string', 'max:30'],
             'kitchen_sent' => ['nullable', 'array', 'max:300'],
             'kitchen_sent.*' => ['numeric', 'min:0'],
+            'items.*.serials' => ['nullable', 'array', 'max:500'],
+            'items.*.serials.*' => ['string', 'max:64'],
+            'customer_order_id' => ['nullable', 'integer'],
             'prescription_id' => ['nullable', 'integer'],
             'prescription' => ['nullable', 'array'],
             'prescription.doctor_name' => ['required_with:prescription', 'string', 'max:100'],
@@ -597,6 +665,7 @@ class SaleService
 
                 // Racikan memotong bahannya, bukan dirinya sendiri; yang dikembalikan bahannya di bawah.
                 if ($product && $product->track_stock && $item->components->where('source', SaleItemComponent::SOURCE_RECIPE)->isEmpty()) {
+                    $this->serials->restore($item, (int) $locked->outlet_id);
                     $restore = $item->batches->mapWithKeys(fn ($line) => [$line->product_batch_id => (float) $line->quantity])->all();
                     $this->stock->move($product, StockMovementType::SaleVoid, $item->baseQuantity(), $user, $locked, "Batal {$locked->number}", null, (int) $locked->outlet_id, ['restore' => $restore]);
                 }
@@ -613,6 +682,12 @@ class SaleService
 
             if ($locked->prescription_id) {
                 $this->prescriptions->undispense($locked);
+            }
+
+            // Pesanan dibuka lagi supaya DP-nya bisa dipakai di pelunasan berikutnya.
+            if ($locked->customer_order_id) {
+                CustomerOrder::query()->withoutGlobalScope(OutletAccessScope::class)->whereKey($locked->customer_order_id)->where('sale_id', $locked->id)
+                    ->first()?->update(['status' => CustomerOrderStatus::Ready, 'sale_id' => null, 'completed_at' => null]);
             }
 
             if ($refundShift) {

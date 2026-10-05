@@ -56,6 +56,14 @@ class SaleItem extends Model
     }
 
     /**
+     * @return HasMany<ProductSerial, $this>
+     */
+    public function serials(): HasMany
+    {
+        return $this->hasMany(ProductSerial::class);
+    }
+
+    /**
      * @return HasMany<SaleItemComponent, $this>
      */
     public function components(): HasMany

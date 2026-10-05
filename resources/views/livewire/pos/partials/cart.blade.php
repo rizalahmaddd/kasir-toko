@@ -26,6 +26,12 @@
         <x-icon-button icon="trash-2" label="Kosongkan keranjang" tone="danger" x-show="cart.items.length" @click="$dispatch('open-modal', 'pos-clear')" />
     </div>
 
+    <div x-show="cart.customerOrder" x-cloak class="shrink-0 flex items-center gap-2.5 px-3 sm:px-4 py-2 border-b border-slate-800/80 bg-sky-500/5">
+        <i data-lucide="clipboard-list" class="w-4 h-4 shrink-0 text-sky-400"></i>
+        <p class="min-w-0 flex-1 text-[11px] text-slate-200">Pelunasan <span class="font-mono font-semibold" x-text="cart.customerOrder?.number"></span> · DP <span class="tabular-nums" x-text="rupiah(cart.customerOrder?.deposit || 0)"></span></p>
+        <x-icon-button icon="x" label="Lepas pesanan" @click="clearCustomerOrder()" />
+    </div>
+
     <div x-show="config.orderType.enabled" x-cloak class="shrink-0 flex items-center gap-2 px-3 sm:px-4 py-2 border-b border-slate-800/80">
         <x-segmented class="flex-1 [&>*]:flex-1" aria-label="Tipe pesanan">
             <template x-for="option in config.orderType.options" :key="option.value">
@@ -81,6 +87,8 @@
                             <span x-show="line.rx" class="inline-flex align-middle px-1 rounded bg-rose-500/15 text-rose-400 text-[9px] font-extrabold mr-0.5" title="Wajib resep">R</span>
                             <span x-text="line.name"></span>
                         </span>
+                        <span x-show="line.serials?.length" class="block text-[11px] text-slate-300 font-mono leading-snug truncate" x-text="`SN: ${(line.serials || []).join(', ')}`"></span>
+                        <span x-show="line.serial && (line.serials || []).length !== Number(line.quantity)" class="block text-[11px] font-semibold text-amber-400">Pilih nomor seri</span>
                         <span x-show="line.modifiers?.length" class="block text-[11px] text-sky-300/90 leading-snug truncate" x-text="modifierNames(line)"></span>
                         <div class="flex items-center gap-1.5 mt-0.5">
                             <span class="text-[11px] text-slate-400 tabular-nums" x-text="`${rupiah(linePrice(line) + (line.modifiers || []).reduce((s, m) => s + m.price, 0))} × ${quantity(line.quantity)} ${line.unit}`"></span>
@@ -138,9 +146,10 @@
         </dl>
 
         <div class="pt-2 border-t border-slate-800 flex items-baseline justify-between gap-3">
-            <span class="text-xs font-bold uppercase tracking-wider text-slate-400">Total</span>
-            <span class="text-2xl sm:text-3xl font-extrabold text-slate-50 tabular-nums tracking-tight" x-text="rupiah(total)"></span>
+            <span class="text-xs font-bold uppercase tracking-wider text-slate-400" x-text="cart.customerOrder ? 'Sisa bayar' : 'Total'"></span>
+            <span class="text-2xl sm:text-3xl font-extrabold text-slate-50 tabular-nums tracking-tight" x-text="rupiah(amountDue)"></span>
         </div>
+        <p x-show="cart.customerOrder" x-cloak class="-mt-2 text-[11px] text-slate-400 text-right tabular-nums" x-text="`Total ${rupiah(total)} − DP ${rupiah(cart.customerOrder?.deposit || 0)}`"></p>
 
         <div class="grid grid-cols-[auto_1fr] gap-2 pt-0.5">
             <x-secondary-button @click="openHold()" ::disabled="!cart.items.length" class="!min-h-[46px] px-4" title="Tunda transaksi">

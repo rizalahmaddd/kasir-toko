@@ -7,12 +7,15 @@ use App\Enums\OrderType;
 use App\Models\CashShift;
 use App\Models\Category;
 use App\Models\Customer;
+use App\Models\CustomerOrder;
 use App\Models\HeldOrder;
 use App\Models\Outlet;
 use App\Models\Prescription;
 use App\Models\Product;
+use App\Models\ProductSerial;
 use App\Models\ProductUnit;
 use App\Services\DocumentNumberGenerator;
+use App\Services\Pos\CustomerOrderService;
 use App\Services\Pos\HeldOrderService;
 use App\Services\Pos\ModifierService;
 use App\Services\Pos\PosException;
@@ -131,15 +134,38 @@ class Cashier extends Component
     #[Computed]
     public function products(): Collection
     {
-        return Product::query()
+        return self::withVariants(Product::query()
             ->withOutletData()
             ->with(self::PAYLOAD_RELATIONS)
             ->where('is_active', true)
+            ->when(Features::enabled('business.variants'), fn (Builder $query) => $query->whereNull('parent_id'))
             ->search($this->search)
             ->when($this->categoryId, fn (Builder $query) => $query->where('category_id', $this->categoryId))
             ->orderBy('name')
             ->limit($this->limit + 1)
-            ->get();
+            ->get());
+    }
+
+    /**
+     * SKU anak varian aktif (dengan harga & stok outlet) dimuat sekaligus untuk produk induk di daftar.
+     *
+     * @param  Collection<int, Product>  $products
+     * @return Collection<int, Product>
+     */
+    public static function withVariants(Collection $products): Collection
+    {
+        $parents = $products->filter(fn (Product $product) => $product->isVariantParent());
+
+        if ($parents->isEmpty() || ! Features::enabled('business.variants')) {
+            return $products;
+        }
+
+        $children = Product::query()->withOutletData()->with(self::PAYLOAD_RELATIONS)->where('is_active', true)
+            ->whereIn('parent_id', $parents->pluck('id'))->orderBy('name')->get()->groupBy('parent_id');
+
+        $parents->each(fn (Product $parent) => $parent->setRelation('variants', $children->get($parent->id, new Collection)));
+
+        return $products;
     }
 
     public function openShift(ShiftService $shifts): void
@@ -221,7 +247,13 @@ class Cashier extends Component
 
         $product ??= $query()->where('sku', $code)->first();
 
-        return $product ? self::productPayload($product) : null;
+        if (! $product && Features::enabled('business.serial-number') && ($serial = ProductSerial::query()->available()->where('outlet_id', app(CurrentOutlet::class)->idOrPrimary())->where('serial', mb_strtoupper($code))->first())) {
+            $product = $query()->whereKey($serial->product_id)->first();
+
+            return $product ? [...self::productPayload($product), 'serial_code' => $serial->serial] : null;
+        }
+
+        return $product ? self::productPayload(self::withVariants(new Collection([$product]))->first()) : null;
     }
 
     /**
@@ -420,6 +452,60 @@ class Cashier extends Component
             'rx' => $product->requires_prescription && Features::enabled('business.prescription'),
             'tiers' => Features::enabled('business.tiered-price') ? $product->priceTiers->map(fn ($tier) => ['min' => (float) $tier->min_quantity, 'price' => (int) $tier->price])->values()->all() : [],
             'modifier_groups' => Features::enabled('business.modifiers') ? ModifierService::payload($product) : [],
+            'serial' => $product->tracksSerials(),
+            'variant' => $product->variantLabel(),
+            'variants' => Features::enabled('business.variants') && $product->isVariantParent() && $product->relationLoaded('variants')
+                ? $product->variants->map(fn (Product $child) => self::productPayload($child))->values()->all()
+                : [],
+        ];
+    }
+
+    /**
+     * Nomor seri yang masih ada di stok outlet ini untuk dipilih kasir.
+     *
+     * @return list<string>
+     */
+    #[Renderless]
+    public function availableSerials(int $productId, string $term = ''): array
+    {
+        if (! Features::enabled('business.serial-number')) {
+            return [];
+        }
+
+        return ProductSerial::query()->available()
+            ->where('product_id', $productId)
+            ->where('outlet_id', app(CurrentOutlet::class)->idOrPrimary())
+            ->when(trim($term) !== '', fn (Builder $query) => $query->where('serial', 'like', '%'.mb_strtoupper(trim($term)).'%'))
+            ->orderBy('id')
+            ->limit(100)
+            ->pluck('serial')
+            ->all();
+    }
+
+    /**
+     * Isi keranjang untuk melunasi pesanan: barang pesanan dengan data katalog terbaru dan uang mukanya.
+     *
+     * @return array<string, mixed>|null
+     */
+    #[Renderless]
+    public function orderCart(int $orderId, CustomerOrderService $orders): ?array
+    {
+        if (! Features::enabled('business.pre-order') || ! auth()->user()->can('orders.manage')) {
+            return null;
+        }
+
+        $order = CustomerOrder::query()->find($orderId);
+
+        if (! $order || ! $order->isOpen()) {
+            return null;
+        }
+
+        $cart = $orders->cartFor($order);
+        $products = Product::query()->withOutletData()->with(self::PAYLOAD_RELATIONS)->whereIn('products.id', collect($cart['items'])->pluck('product_id'))->get()->keyBy('id');
+
+        return [
+            ...$cart,
+            'items' => collect($cart['items'])->map(fn (array $item) => ['product' => self::productPayload($products->get($item['product_id'])), 'quantity' => $item['quantity'], 'note' => $item['note']])->all(),
         ];
     }
 
@@ -474,6 +560,9 @@ class Cashier extends Component
             'methods' => collect(PosSettings::paymentMethods())->map(fn ($method) => ['value' => $method->value, 'label' => $method->shortLabel(), 'icon' => $method->icon()])->all(),
             'checkoutUrl' => route('pos.checkout'),
             'multiUnit' => Features::enabled('business.multi-unit'),
+            'variants' => Features::enabled('business.variants'),
+            'serials' => Features::enabled('business.serial-number'),
+            'orderToLoad' => Features::enabled('business.pre-order') ? request()->integer('order') ?: null : null,
             'modifiers' => Features::enabled('business.modifiers'),
             'tieredPrice' => Features::enabled('business.tiered-price'),
             'orderType' => [

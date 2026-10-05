@@ -74,7 +74,7 @@ class BuildingSupplyPreset extends StorePreset
 
     public function capabilities(): array
     {
-        return ['business.product-attributes', 'business.multi-unit', 'business.tiered-price'];
+        return ['business.product-attributes', 'business.multi-unit', 'business.tiered-price', 'business.delivery-note'];
     }
 
     public function productAttributes(): array

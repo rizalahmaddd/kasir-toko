@@ -20,7 +20,7 @@ use Illuminate\Validation\ValidationException;
  */
 class ProductCapabilityData
 {
-    public function __construct(private BatchService $batches) {}
+    public function __construct(private BatchService $batches, private VariantService $variants) {}
 
     /**
      * @return array<string, list<mixed>>
@@ -47,6 +47,11 @@ class ProductCapabilityData
             'components' => ['nullable', 'array', 'max:20'],
             'components.*.component_id' => ['required', 'integer', TenantRule::exists('products', 'id')->whereNull('deleted_at')],
             'components.*.quantity' => ['required', 'numeric', 'gt:0', 'max:999999'],
+            'variant_options' => ['nullable', 'array', 'max:3'],
+            'variant_options.*.name' => ['nullable', 'string', 'max:20'],
+            'variant_options.*.values' => ['nullable'],
+            'track_serial' => ['boolean'],
+            'warranty_days' => ['nullable', 'integer', 'min:0', 'max:3650'],
         ];
     }
 
@@ -94,6 +99,16 @@ class ProductCapabilityData
         if (array_key_exists('track_batch', $data) && Features::enabled('business.batch-expiry')) {
             $product->track_batch = (bool) $data['track_batch'] && $product->track_stock;
         }
+
+        if (Features::enabled('business.serial-number')) {
+            if (array_key_exists('track_serial', $data)) {
+                $product->track_serial = (bool) $data['track_serial'] && $product->track_stock;
+            }
+
+            if (array_key_exists('warranty_days', $data)) {
+                $product->warranty_days = filled($data['warranty_days']) ? (int) $data['warranty_days'] : null;
+            }
+        }
     }
 
     /**
@@ -119,8 +134,33 @@ class ProductCapabilityData
             $this->syncComponents($product, $data['components'] ?? []);
         }
 
+        if (array_key_exists('variant_options', $data) && Features::enabled('business.variants')) {
+            $this->variants->sync($product, array_values((array) ($data['variant_options'] ?? [])));
+        }
+
         if ($product->wasChanged('track_batch') && $product->tracksBatches()) {
             $this->batches->reconcileProduct($product);
+        }
+    }
+
+    /**
+     * Stok awal di form produk tidak menyebut nomor seri, jadi produk bernomor seri mulai dari 0 dan stoknya
+     * dicatat lewat Stok Masuk. Induk varian tidak punya stok sendiri.
+     *
+     * @throws ValidationException
+     */
+    public static function ensureInitialStockAllowed(Product $product, float $initialStock): void
+    {
+        if ($initialStock == 0.0) {
+            return;
+        }
+
+        if ($product->tracksSerials()) {
+            throw ValidationException::withMessages(['stock' => 'Produk bernomor seri dimulai dari stok 0. Catat stoknya lewat Stok Masuk beserta nomor serinya.']);
+        }
+
+        if ($product->isVariantParent()) {
+            throw ValidationException::withMessages(['stock' => 'Produk induk varian tidak punya stok sendiri. Isi stok di tiap varian.']);
         }
     }
 

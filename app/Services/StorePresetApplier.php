@@ -16,6 +16,7 @@ use App\Support\StorePresets;
 use App\Support\StorePresets\PresetProduct;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Validation\ValidationException;
 use RuntimeException;
 use Spatie\Permission\Models\Permission;
 use Spatie\Permission\Models\Role;
@@ -31,6 +32,7 @@ class StorePresetApplier
         private CurrentTenant $currentTenant,
         private DocumentNumberGenerator $numbers,
         private BusinessCapabilities $capabilities,
+        private VariantService $variants,
     ) {}
 
     /**
@@ -282,7 +284,19 @@ class StorePresetApplier
             'drug_class' => $pharmacy ? $preset->drugClass?->value : null,
             'requires_prescription' => $pharmacy && $preset->requiresPrescription(),
             'track_batch' => $preset->trackBatch && $preset->minStock !== null && in_array('business.batch-expiry', $capabilities, true),
+            'track_serial' => $preset->trackSerial && $preset->minStock !== null && in_array('business.serial-number', $capabilities, true),
+            'warranty_days' => in_array('business.serial-number', $capabilities, true) ? $preset->warrantyDays : null,
         ]);
+
+        // Batas paket produk juga menghitung SKU varian; kalau penuh, induknya tetap dibuat tanpa varian.
+        if ($preset->variantOptions !== [] && in_array('business.variants', $capabilities, true)) {
+            try {
+                $this->variants->sync($product, $preset->variantOptions);
+            } catch (ValidationException) {
+                $product->variants()->delete();
+                $product->forceFill(['variant_options' => null, 'track_stock' => $preset->minStock !== null])->save();
+            }
+        }
 
         if (in_array('business.multi-unit', $capabilities, true)) {
             foreach ($preset->units as $order => $unit) {

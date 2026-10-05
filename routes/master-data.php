@@ -2,6 +2,7 @@
 
 use App\Http\Controllers\PrintController;
 use App\Livewire\Inventory\ExpiryReport;
+use App\Livewire\Inventory\SerialNumbers;
 use App\Livewire\Inventory\StockIndex;
 use App\Livewire\Inventory\StockTransfers;
 use App\Livewire\MasterData\Categories;
@@ -26,4 +27,5 @@ Route::middleware(['auth', 'verified', 'can:view-master-data'])->prefix('stok')-
     Route::get('/', StockIndex::class)->name('stock');
     Route::get('transfer', StockTransfers::class)->middleware('can:inventory.transfer')->name('transfers');
     Route::get('kedaluwarsa', ExpiryReport::class)->middleware('pro')->name('expiry');
+    Route::get('nomor-seri', SerialNumbers::class)->name('serials');
 });

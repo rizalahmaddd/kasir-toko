@@ -67,7 +67,7 @@ class BakeryPreset extends StorePreset
 
     public function capabilities(): array
     {
-        return ['business.product-attributes', 'business.batch-expiry', 'business.modifiers'];
+        return ['business.product-attributes', 'business.batch-expiry', 'business.modifiers', 'business.pre-order'];
     }
 
     public function productAttributes(): array
