@@ -22,8 +22,6 @@ async function registerShop(page, presetLabel) {
     await page.click('button[type="submit"]');
 
     await expect(page).toHaveURL(/persiapan-toko/, { timeout: 15000 });
-    // Muat penuh: skeleton wire:navigate kadang belum terlepas tepat setelah redirect registrasi.
-    await page.goto('/persiapan-toko');
     await page.waitForLoadState('networkidle');
     await page.locator('button', { hasText: presetLabel }).first().click({ timeout: 20000 });
     await page.getByRole('button', { name: 'Terapkan Preset' }).click();
