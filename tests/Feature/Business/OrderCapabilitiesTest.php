@@ -288,3 +288,14 @@ test('modifier groups can be managed through the API', function () {
     $this->deleteJson("/api/v1/master-data/modifier-groups/{$id}")->assertNoContent();
     expect(ModifierGroup::query()->find($id))->toBeNull();
 });
+
+test('the kitchen API lists pending tickets for the outlet and marks them done', function () {
+    $ticket = KitchenTicket::query()->create(['label' => 'Meja 3', 'order_type' => 'dine_in', 'items' => [['name' => 'Latte', 'quantity' => 2, 'unit' => 'cup', 'modifiers' => ['Large'], 'note' => null]]]);
+    $sale = orderSale($this->cashier, [['product_id' => $this->latte->id, 'quantity' => 1, 'price' => 28000, 'modifiers' => [['id' => $this->regular->id, 'price' => 0]]]], ['order_type' => 'take_away']);
+    apiActingAs('admin');
+
+    $this->getJson('/api/v1/pos/kitchen-tickets')->assertOk()->assertJsonPath('data.0.label', 'Meja 3')->assertJsonPath('data.0.items.0.modifiers.0', 'Large');
+    $this->postJson("/api/v1/pos/kitchen-tickets/{$ticket->id}/done")->assertOk()->assertJsonPath('data.status', 'done');
+    $this->getJson('/api/v1/pos/kitchen-tickets?status=done')->assertOk()->assertJsonPath('data.0.id', $ticket->id);
+    $this->getJson("/api/v1/sales/{$sale->id}")->assertOk()->assertJsonPath('data.kitchen_tickets.0.order_type', 'take_away');
+});
