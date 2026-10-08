@@ -9,6 +9,8 @@ use Illuminate\Support\Facades\Http;
 use Livewire\Features\SupportLockedProperties\CannotUpdateLockedPropertyException;
 use Livewire\Volt\Volt;
 
+beforeEach(fn () => Config::set('services.fonnte.token', 'test-token'));
+
 test('whatsapp login tab can be rendered when fonnte token is configured', function () {
     Config::set('services.fonnte.token', 'test-token');
 
