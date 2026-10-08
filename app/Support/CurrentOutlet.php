@@ -101,6 +101,22 @@ class CurrentOutlet
      * Toko dengan lebih dari satu outlet (aktif atau tidak): pemilih outlet, nama outlet di struk,
      * dan kode outlet di nomor dokumen hanya muncul untuk toko seperti ini.
      */
+    /**
+     * Channel realtime privat satu outlet; hanya pengguna yang boleh memakai outlet itu yang mendengarkan.
+     */
+    public static function channelFor(int $tenantId, int $outletId): string
+    {
+        return "tenant.{$tenantId}.outlet.{$outletId}";
+    }
+
+    public function channel(): ?string
+    {
+        $tenantId = app(CurrentTenant::class)->id();
+        $outletId = $this->idOrPrimary();
+
+        return $tenantId === null || $outletId === null ? null : self::channelFor($tenantId, $outletId);
+    }
+
     public function isMultiOutlet(): bool
     {
         return count($this->tenantOutlets()['ids']) > 1;

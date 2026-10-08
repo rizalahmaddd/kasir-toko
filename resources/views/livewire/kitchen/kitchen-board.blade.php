@@ -3,7 +3,7 @@
     use App\Support\NumberFormatter as Num;
 @endphp
 
-<div class="space-y-4 sm:space-y-6" wire:poll.8s>
+<div class="space-y-4 sm:space-y-6" wire:poll.30s>
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <x-segmented>
             <x-tab-button size="sm" :active="$tab !== 'done'" wire:click="$set('tab', 'pending')">Menunggu ({{ $pendingCount }})</x-tab-button>

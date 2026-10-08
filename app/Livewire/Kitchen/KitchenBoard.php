@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Kitchen;
 
+use App\Livewire\Concerns\WithRealtimeRefresh;
 use App\Models\KitchenTicket;
 use App\Support\CurrentOutlet;
 use Illuminate\Database\Eloquent\Collection;
@@ -12,13 +13,15 @@ use Livewire\Attributes\Url;
 use Livewire\Component;
 
 /**
- * Layar dapur: tiket pesanan outlet aktif yang belum disiapkan, terlama di depan. Halaman menyegarkan
- * diri sendiri tiap beberapa detik supaya pesanan baru dari kasir mana pun langsung muncul.
+ * Layar dapur: tiket pesanan outlet aktif yang belum disiapkan, terlama di depan. Tiket baru masuk lewat event
+ * realtime outlet; polling lambat tetap jalan sebagai cadangan bila koneksi websocket putus.
  */
 #[Layout('layouts.app', ['heading' => 'Layar Dapur'])]
 #[Title('Layar Dapur')]
 class KitchenBoard extends Component
 {
+    use WithRealtimeRefresh;
+
     #[Url]
     public string $tab = 'pending';
 
@@ -53,6 +56,14 @@ class KitchenBoard extends Component
     {
         KitchenTicket::query()->whereKey($id)->first()?->update(['status' => KitchenTicket::STATUS_PENDING, 'done_at' => null]);
         unset($this->tickets);
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    protected function realtimeOutletEvents(): array
+    {
+        return ['kitchen.ticket'];
     }
 
     public function render()

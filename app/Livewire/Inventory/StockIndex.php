@@ -356,6 +356,14 @@ class StockIndex extends Component
      */
     protected function realtimeEvents(): array
     {
-        return ['product.changed', 'sale.recorded'];
+        return ['product.changed'];
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    protected function realtimeOutletEvents(): array
+    {
+        return ['sale.recorded'];
     }
 }

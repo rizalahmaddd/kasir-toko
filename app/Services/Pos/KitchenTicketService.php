@@ -3,6 +3,7 @@
 namespace App\Services\Pos;
 
 use App\Enums\OrderType;
+use App\Events\KitchenTicketCreated;
 use App\Models\KitchenTicket;
 use App\Models\Sale;
 use App\Models\User;
@@ -91,7 +92,7 @@ class KitchenTicketService
             return null;
         }
 
-        return KitchenTicket::create(array_filter([
+        $ticket = KitchenTicket::create(array_filter([
             'outlet_id' => $outletId,
             'sale_id' => $sale?->id,
             'user_id' => $user?->id,
@@ -100,6 +101,10 @@ class KitchenTicketService
             'items' => $delta['items'],
             'status' => KitchenTicket::STATUS_PENDING,
         ], fn ($value) => $value !== null));
+
+        KitchenTicketCreated::dispatch($ticket);
+
+        return $ticket;
     }
 
     /**
