@@ -169,6 +169,7 @@ class Sale extends Model
         'outlet_locked_sync' => 'Disinkron saat outlet terkunci',
         'modifier_snapshot' => 'Pilihan tambahan sudah berubah/dihapus saat disinkron',
         'serial_unverified' => 'Nomor seri tidak ditemukan di stok saat disinkron',
+        'credit_limit_exceeded' => 'Kasbon melewati batas pelanggan (dari antrean offline)',
     ];
 
     /**

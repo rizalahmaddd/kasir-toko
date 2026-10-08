@@ -105,11 +105,11 @@ class TenantDataExporter
             ],
             'pelanggan' => [
                 'label' => 'Pelanggan',
-                'headers' => ['ID', 'Kode', 'Nama', 'Jenis', 'Kontak', 'Telepon', 'Email', 'Alamat', 'NPWP', 'Termin (hari)', 'Aktif', 'Dibuat', 'Dihapus'],
+                'headers' => ['ID', 'Kode', 'Nama', 'Jenis', 'Kontak', 'Telepon', 'Email', 'Alamat', 'NPWP', 'Termin (hari)', 'Batas Kasbon', 'Aktif', 'Dibuat', 'Dihapus'],
                 'count' => fn () => Customer::withTrashed()->count(),
                 'rows' => fn () => Customer::withTrashed()->orderBy('id')->lazy()->map(fn (Customer $c) => [
                     $c->id, $c->code, $c->name, $c->type, $c->contact_person, $c->phone, $c->email, $c->address, $c->npwp,
-                    $c->payment_term_days, $c->is_active, $c->created_at, $c->deleted_at,
+                    $c->payment_term_days, $c->credit_limit, $c->is_active, $c->created_at, $c->deleted_at,
                 ]),
             ],
             'pengguna' => [

@@ -1021,7 +1021,7 @@ function posCashier(config) {
         },
 
         selectCustomer(customer) {
-            this.cart.customer = customer ? { id: customer.id, name: customer.name, phone: customer.phone, due: customer.due } : null;
+            this.cart.customer = customer ? { id: customer.id, name: customer.name, phone: customer.phone, due: customer.due, credit_limit: customer.credit_limit ?? null } : null;
             closeModal('pos-customer');
         },
 
@@ -1229,6 +1229,10 @@ function posCashier(config) {
             }
             if (this.pay.credit && !this.cart.customer) {
                 return 'Pilih pelanggan untuk mencatat kasbon.';
+            }
+            const limit = this.cart.customer?.credit_limit;
+            if (this.payShortfall > 0 && limit !== null && limit !== undefined && (this.cart.customer.due || 0) + this.payShortfall > limit) {
+                return `Melewati batas kasbon ${this.cart.customer.name} (sisa ${rupiah(Math.max(0, limit - (this.cart.customer.due || 0)))}).`;
             }
             return '';
         },

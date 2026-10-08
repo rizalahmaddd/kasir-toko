@@ -301,6 +301,7 @@ class Cashier extends Component
                 'phone' => $customer->phone,
                 'code' => $customer->code,
                 'due' => (int) $customer->due,
+                'credit_limit' => $customer->credit_limit,
             ])
             ->all();
     }

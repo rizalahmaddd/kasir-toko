@@ -271,6 +271,15 @@ class SaleService
             if (! $customer) {
                 throw new PosException('Pembayaran kurang '.NumberFormatter::currency($payments['due']).'. Pilih pelanggan dulu kalau sisanya dicatat sebagai kasbon.', 'credit_needs_customer');
             }
+
+            $outstanding = $customer->credit_limit === null ? 0 : $customer->outstandingBalance();
+            $creditExceeded = $customer->credit_limit !== null && $outstanding + $payments['due'] > $customer->credit_limit;
+
+            if ($creditExceeded && ! $offline) {
+                $room = max(0, $customer->credit_limit - $outstanding);
+
+                throw new PosException("Kasbon {$customer->name} melewati batas ".NumberFormatter::currency($customer->credit_limit).'. Sisa yang boleh dikasbon '.NumberFormatter::currency($room).'.', 'credit_limit_exceeded', ['limit' => $customer->credit_limit, 'outstanding' => $outstanding, 'room' => $room]);
+            }
         }
 
         $now = now();
@@ -304,7 +313,7 @@ class SaleService
             'customer_order_id' => $order?->id,
         ]);
 
-        $flags = [...$prescription['flags'], ...$modifierLines['flags']];
+        $flags = [...$prescription['flags'], ...$modifierLines['flags'], ...(($creditExceeded ?? false) ? ['credit_limit_exceeded'] : [])];
 
         if ($offline && ! $outlet->isOperational()) {
             $flags[] = 'outlet_locked_sync';
