@@ -257,3 +257,34 @@ test('the cashier API exposes tiers, modifier groups, and order settings', funct
         ->assertJsonPath('data.order_type_enabled', true)
         ->assertJsonPath('data.service_charge_rate', 5);
 });
+
+test('modifier groups can be managed through the API', function () {
+    apiActingAs('admin');
+
+    $id = $this->postJson('/api/v1/master-data/modifier-groups', [
+        'name' => 'Topping',
+        'min_select' => 0,
+        'max_select' => null,
+        'options' => [['name' => 'Boba', 'price' => 4000], ['name' => 'Keju', 'price' => 5000]],
+        'product_ids' => [$this->latte->id],
+    ])->assertCreated()->assertJsonPath('data.rule', 'Opsional')->assertJsonPath('data.options.1.price', 5000)->json('data.id');
+
+    $boba = $this->getJson("/api/v1/master-data/modifier-groups/{$id}")->assertOk()->assertJsonPath('data.products.0.id', $this->latte->id)->json('data.options.0.id');
+
+    $this->putJson("/api/v1/master-data/modifier-groups/{$id}", [
+        'name' => 'Topping',
+        'min_select' => 1,
+        'max_select' => 0,
+        'options' => [['id' => $boba, 'name' => 'Boba', 'price' => 4500]],
+    ])->assertUnprocessable()->assertJsonValidationErrors('max_select');
+
+    $this->putJson("/api/v1/master-data/modifier-groups/{$id}", [
+        'name' => 'Topping',
+        'min_select' => 0,
+        'max_select' => 2,
+        'options' => [['id' => $boba, 'name' => 'Boba', 'price' => 4500]],
+    ])->assertOk()->assertJsonCount(1, 'data.options')->assertJsonPath('data.products_count', 1);
+
+    $this->deleteJson("/api/v1/master-data/modifier-groups/{$id}")->assertNoContent();
+    expect(ModifierGroup::query()->find($id))->toBeNull();
+});

@@ -4,12 +4,14 @@ use App\Http\Controllers\Api\V1\Inventory\StockController;
 use App\Http\Controllers\Api\V1\Inventory\StockTransferController;
 use App\Http\Controllers\Api\V1\MasterData\CategoryController;
 use App\Http\Controllers\Api\V1\MasterData\CustomerController;
+use App\Http\Controllers\Api\V1\MasterData\ModifierGroupController;
 use App\Http\Controllers\Api\V1\MasterData\ProductController;
 use Illuminate\Support\Facades\Route;
 
 Route::prefix('master-data')->name('master-data.')->group(function () {
     Route::apiResource('customers', CustomerController::class)->middleware('feature:master-data.customers');
     Route::apiResource('categories', CategoryController::class)->middleware('feature:master-data.categories');
+    Route::apiResource('modifier-groups', ModifierGroupController::class)->middleware('feature:business.modifiers');
 
     Route::middleware('feature:master-data.products')->group(function () {
         Route::apiResource('products', ProductController::class);

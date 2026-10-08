@@ -5,10 +5,8 @@ namespace App\Livewire\MasterData;
 use App\Livewire\Concerns\WithCrudActions;
 use App\Models\ModifierGroup;
 use App\Models\Product;
-use App\Support\TenantRule;
+use App\Services\ModifierGroupService;
 use Illuminate\Database\Eloquent\Collection;
-use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\ValidationException;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
@@ -98,7 +96,7 @@ class ModifierGroups extends Component
         unset($this->selectedProducts);
     }
 
-    public function save(): void
+    public function save(ModifierGroupService $groups): void
     {
         $this->authorizeManage();
         $this->options = collect($this->options)->map(fn (array $option) => [
@@ -109,45 +107,13 @@ class ModifierGroups extends Component
         ])->values()->all();
 
         $validated = $this->validate();
-        $min = (int) $validated['min_select'];
-        $max = $validated['max_select'] === null || $validated['max_select'] === '' ? null : (int) $validated['max_select'];
-
-        if ($max !== null && $max < max(1, $min)) {
-            throw ValidationException::withMessages(['max_select' => 'Maksimal pilihan tidak boleh lebih kecil dari minimal (dan minimal 1).']);
-        }
-
-        if ($validated['options'] === []) {
-            throw ValidationException::withMessages(['options' => 'Tambahkan minimal satu pilihan.']);
-        }
-
         $isEditing = (bool) $this->editingId;
 
-        DB::transaction(function () use ($validated, $min, $max) {
-            $group = $this->editingId ? ModifierGroup::findOrFail($this->editingId) : new ModifierGroup;
-            $group->fill(['name' => $validated['name'], 'min_select' => $min, 'max_select' => $max, 'is_active' => $validated['is_active']]);
-            $group->save();
-
-            $existing = $group->modifiers()->get()->keyBy('id');
-            $keep = [];
-
-            foreach ($validated['options'] as $order => $row) {
-                $attributes = [
-                    'name' => $row['name'],
-                    'price' => (int) ($row['price'] ?: 0),
-                    'product_id' => filled($row['product_id'] ?? null) ? (int) $row['product_id'] : null,
-                    'ingredient_quantity' => filled($row['product_id'] ?? null) && filled($row['ingredient_quantity'] ?? null) ? round((float) $row['ingredient_quantity'], 3) : null,
-                    'is_active' => (bool) ($row['is_active'] ?? true),
-                    'sort_order' => $order + 1,
-                ];
-
-                $modifier = isset($row['id']) ? $existing->get((int) $row['id']) : null;
-                $modifier ? $modifier->update($attributes) : $modifier = $group->modifiers()->create($attributes);
-                $keep[] = $modifier->id;
-            }
-
-            $existing->except($keep)->each->delete();
-            $group->products()->sync(collect($this->productIds)->map(fn ($id) => (int) $id)->unique()->mapWithKeys(fn (int $id) => [$id => ['sort_order' => 0]])->all());
-        });
+        $groups->save($this->editingId ? ModifierGroup::findOrFail($this->editingId) : null, [
+            ...$validated,
+            'max_select' => $validated['max_select'] === '' ? null : $validated['max_select'],
+            'product_ids' => $this->productIds,
+        ]);
 
         $this->closeModal();
         $this->notify($isEditing ? 'Grup pilihan diperbarui.' : 'Grup pilihan ditambahkan.');
@@ -201,19 +167,7 @@ class ModifierGroups extends Component
 
     protected function rules(): array
     {
-        return [
-            'name' => ['required', 'string', 'max:60', TenantRule::unique('modifier_groups', 'name')->ignore($this->editingId)->whereNull('deleted_at')],
-            'min_select' => ['required', 'integer', 'min:0', 'max:20'],
-            'max_select' => ['nullable', 'integer', 'min:1', 'max:20'],
-            'is_active' => ['boolean'],
-            'options' => ['array', 'max:30'],
-            'options.*.id' => ['nullable', 'integer'],
-            'options.*.name' => ['required', 'string', 'max:60'],
-            'options.*.price' => ['nullable', 'integer', 'min:0', 'max:999999999'],
-            'options.*.product_id' => ['nullable', TenantRule::exists('products', 'id')],
-            'options.*.ingredient_quantity' => ['nullable', 'required_with:options.*.product_id', 'numeric', 'gt:0', 'max:99999'],
-            'options.*.is_active' => ['boolean'],
-        ];
+        return collect(ModifierGroupService::rules($this->editingId))->except(['product_ids', 'product_ids.*'])->all();
     }
 
     /**
@@ -221,10 +175,6 @@ class ModifierGroups extends Component
      */
     protected function messages(): array
     {
-        return [
-            'name.unique' => 'Nama grup ini sudah dipakai.',
-            'options.*.name.required' => 'Nama pilihan wajib diisi.',
-            'options.*.ingredient_quantity.required_with' => 'Isi jumlah bahan yang terpakai per porsi.',
-        ];
+        return ModifierGroupService::messages();
     }
 }
