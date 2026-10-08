@@ -6,6 +6,7 @@ use App\Enums\StockCountReason;
 use App\Enums\StockCountScope;
 use App\Enums\StockCountStatus;
 use App\Events\StockCountUpdated;
+use App\Http\Middleware\IdentifyOutlet;
 use App\Livewire\Concerns\WithDataTable;
 use App\Livewire\Concerns\WithRealtimeRefresh;
 use App\Models\Category;
@@ -135,11 +136,45 @@ class StockCountShow extends Component
 
     public function isEditable(): bool
     {
-        return in_array($this->stockCount->status, [StockCountStatus::Counting, StockCountStatus::Review], true);
+        return $this->isDocumentOutlet() && in_array($this->stockCount->status, [StockCountStatus::Counting, StockCountStatus::Review], true);
+    }
+
+    /**
+     * Opname terikat ke outlet dokumennya. Setelah outlet aktif di header diganti, dokumen outlet lain
+     * hanya bisa dilihat supaya hitungan tidak masuk ke opname yang salah.
+     */
+    public function isDocumentOutlet(): bool
+    {
+        return app(CurrentOutlet::class)->idOrPrimary() === $this->stockCount->outlet_id;
+    }
+
+    public function switchToDocumentOutlet(): void
+    {
+        abort_unless(app(CurrentOutlet::class)->canAccess($this->stockCount->outlet_id), 403);
+
+        session([IdentifyOutlet::SESSION_KEY => $this->stockCount->outlet_id]);
+        auth()->user()->forceFill(['default_outlet_id' => $this->stockCount->outlet_id])->saveQuietly();
+
+        $this->redirectRoute('inventory.opname.show', $this->stockCount, navigate: true);
+    }
+
+    private function onDocumentOutlet(): bool
+    {
+        if ($this->isDocumentOutlet()) {
+            return true;
+        }
+
+        $this->dispatch('notify', message: "Opname {$this->stockCount->number} milik outlet {$this->stockCount->outlet?->name}. Pindah ke outlet itu dulu untuk mengubahnya.", type: 'error');
+
+        return false;
     }
 
     public function scan(StockCountService $counts): void
     {
+        if (! $this->onDocumentOutlet()) {
+            return;
+        }
+
         $code = trim($this->code);
         $this->code = '';
         $this->pendingAddProductId = null;
@@ -194,6 +229,10 @@ class StockCountShow extends Component
 
     public function addPending(StockCountService $counts): void
     {
+        if (! $this->onDocumentOutlet()) {
+            return;
+        }
+
         if ($this->pendingAddProductId === null) {
             return;
         }
@@ -219,6 +258,10 @@ class StockCountShow extends Component
 
     public function openEntry(int $itemId): void
     {
+        if (! $this->onDocumentOutlet()) {
+            return;
+        }
+
         $item = $this->findItem($itemId);
 
         if ($item->product->tracksSerials()) {
@@ -253,6 +296,10 @@ class StockCountShow extends Component
 
     public function saveEntry(StockCountService $counts): void
     {
+        if (! $this->onDocumentOutlet()) {
+            return;
+        }
+
         $item = $this->entryItem ?? abort(404);
         $this->resetValidation();
         $lines = [];
@@ -334,6 +381,10 @@ class StockCountShow extends Component
 
     public function voidEntry(int $entryId, StockCountService $counts): void
     {
+        if (! $this->onDocumentOutlet()) {
+            return;
+        }
+
         $entry = StockCountEntry::query()->whereHas('item', fn (Builder $query) => $query->where('stock_count_id', $this->stockCount->id))->findOrFail($entryId);
 
         try {
@@ -351,6 +402,10 @@ class StockCountShow extends Component
 
     public function openSerials(int $itemId): void
     {
+        if (! $this->onDocumentOutlet()) {
+            return;
+        }
+
         $this->serialItemId = $this->findItem($itemId)->id;
         $this->serialCode = '';
         unset($this->serialItem);
@@ -376,6 +431,10 @@ class StockCountShow extends Component
 
     public function scanSerial(StockCountService $counts): void
     {
+        if (! $this->onDocumentOutlet()) {
+            return;
+        }
+
         $item = $this->serialItem ?? abort(404);
         $serial = trim($this->serialCode);
         $this->serialCode = '';
@@ -405,6 +464,10 @@ class StockCountShow extends Component
 
     public function removeSerial(int $rowId, StockCountService $counts): void
     {
+        if (! $this->onDocumentOutlet()) {
+            return;
+        }
+
         $row = $this->stockCount->serials()->findOrFail($rowId);
 
         try {
@@ -420,6 +483,10 @@ class StockCountShow extends Component
 
     public function setSerialAction(int $rowId, string $action, StockCountService $counts): void
     {
+        if (! $this->onDocumentOutlet()) {
+            return;
+        }
+
         $row = $this->stockCount->serials()->findOrFail($rowId);
 
         try {
@@ -447,6 +514,10 @@ class StockCountShow extends Component
 
     public function openUnknown(string $barcode = ''): void
     {
+        if (! $this->onDocumentOutlet()) {
+            return;
+        }
+
         $this->resetValidation();
         $this->unknownBarcode = $barcode;
         $this->unknownQuantity = '1';
@@ -456,6 +527,10 @@ class StockCountShow extends Component
 
     public function saveUnknown(StockCountService $counts): void
     {
+        if (! $this->onDocumentOutlet()) {
+            return;
+        }
+
         $this->unknownQuantity = str_replace(',', '.', trim($this->unknownQuantity));
         $this->validate([
             'unknownBarcode' => ['required', 'string', 'max:64'],
@@ -477,6 +552,10 @@ class StockCountShow extends Component
 
     public function submit(StockCountService $counts): void
     {
+        if (! $this->onDocumentOutlet()) {
+            return;
+        }
+
         try {
             $count = $counts->submit($this->stockCount, auth()->user());
         } catch (PosException $exception) {
@@ -501,6 +580,10 @@ class StockCountShow extends Component
 
     public function reopen(StockCountService $counts): void
     {
+        if (! $this->onDocumentOutlet()) {
+            return;
+        }
+
         try {
             $this->stockCount = $counts->reopen($this->stockCount, auth()->user())->fresh();
         } catch (PosException $exception) {
@@ -525,6 +608,10 @@ class StockCountShow extends Component
 
     public function refreshImpact(StockCountService $counts): void
     {
+        if (! $this->onDocumentOutlet()) {
+            return;
+        }
+
         abort_unless($this->canManage(), 403);
 
         try {
@@ -536,6 +623,10 @@ class StockCountShow extends Component
 
     public function toggleRecount(int $itemId, StockCountService $counts): void
     {
+        if (! $this->onDocumentOutlet()) {
+            return;
+        }
+
         $item = $this->findItem($itemId);
 
         try {
@@ -547,6 +638,10 @@ class StockCountShow extends Component
 
     public function setReason(int $itemId, string $reason, StockCountService $counts): void
     {
+        if (! $this->onDocumentOutlet()) {
+            return;
+        }
+
         try {
             $counts->setReason($this->findItem($itemId), auth()->user(), StockCountReason::tryFrom($reason));
         } catch (PosException $exception) {
@@ -556,6 +651,10 @@ class StockCountShow extends Component
 
     public function confirmPost(StockCountService $counts): void
     {
+        if (! $this->onDocumentOutlet()) {
+            return;
+        }
+
         $this->refreshImpact($counts);
 
         if ($this->impact !== null) {
@@ -565,6 +664,10 @@ class StockCountShow extends Component
 
     public function post(StockCountService $counts): void
     {
+        if (! $this->onDocumentOutlet()) {
+            return;
+        }
+
         try {
             $this->stockCount = $counts->post($this->stockCount, auth()->user(), $this->uncountedPolicy)->fresh();
         } catch (PosException $exception) {
@@ -585,6 +688,10 @@ class StockCountShow extends Component
 
     public function resumePosting(StockCountService $counts): void
     {
+        if (! $this->onDocumentOutlet()) {
+            return;
+        }
+
         try {
             $this->stockCount = $counts->resume($this->stockCount, auth()->user())->fresh();
         } catch (PosException $exception) {
@@ -599,6 +706,10 @@ class StockCountShow extends Component
 
     public function cancel(StockCountService $counts): void
     {
+        if (! $this->onDocumentOutlet()) {
+            return;
+        }
+
         try {
             $this->stockCount = $counts->cancel($this->stockCount, auth()->user(), $this->cancelReason)->fresh();
         } catch (PosException $exception) {
@@ -614,6 +725,10 @@ class StockCountShow extends Component
 
     public function createCorrection(StockCountService $counts)
     {
+        if (! $this->onDocumentOutlet()) {
+            return null;
+        }
+
         try {
             $count = $counts->start(
                 auth()->user(),
@@ -670,6 +785,10 @@ class StockCountShow extends Component
 
     public function downloadTemplate(StockCountSpreadsheet $spreadsheet)
     {
+        if (! $this->onDocumentOutlet()) {
+            return null;
+        }
+
         abort_unless($this->isPro(), 403);
 
         return $spreadsheet->template($this->stockCount);
@@ -697,6 +816,10 @@ class StockCountShow extends Component
 
     public function openImport(): void
     {
+        if (! $this->onDocumentOutlet()) {
+            return;
+        }
+
         abort_unless($this->isPro(), 403);
 
         $this->resetValidation();
@@ -706,6 +829,10 @@ class StockCountShow extends Component
 
     public function importNow(StockCountSpreadsheet $spreadsheet): void
     {
+        if (! $this->onDocumentOutlet()) {
+            return;
+        }
+
         abort_unless($this->isPro(), 403);
 
         try {
@@ -830,7 +957,7 @@ class StockCountShow extends Component
     public function render()
     {
         $this->stockCount->loadMissing(['outlet', 'creator', 'submitter', 'poster', 'canceller']);
-        $review = $this->view === 'review' && $this->stockCount->status === StockCountStatus::Review;
+        $review = $this->view === 'review' && $this->stockCount->status === StockCountStatus::Review && $this->isDocumentOutlet();
 
         if ($review && $this->impact === null && $this->canManage()) {
             $this->impact = app(StockCountService::class)->preview($this->stockCount);
@@ -864,6 +991,7 @@ class StockCountShow extends Component
             'canManage' => $this->canManage(),
             'canSeeSystem' => $this->canSeeSystem(),
             'editable' => $this->isEditable(),
+            'otherOutlet' => ! $this->isDocumentOutlet(),
             'postingProgress' => $this->stockCount->status === StockCountStatus::Posting
                 ? [$this->stockCount->items()->whereNotNull('stock_movement_id')->count(), $this->stockCount->items()->where('variance_qty', '!=', 0)->count()]
                 : null,

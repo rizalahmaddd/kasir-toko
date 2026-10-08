@@ -77,6 +77,18 @@
         </div>
     </div>
 
+    @if ($otherOutlet)
+        <div class="rounded-xl border border-amber-500/30 bg-amber-500/5 p-3.5 text-xs text-amber-300 flex flex-wrap items-center gap-2" role="status">
+            <i data-lucide="store" class="w-4 h-4 shrink-0"></i>
+            <span class="flex-1 min-w-[200px]">Opname ini milik outlet <strong>{{ $count->outlet?->name }}</strong>, sedangkan outlet aktif Anda <strong>{{ app(\App\Support\CurrentOutlet::class)->get()?->name }}</strong>. Halaman ini hanya bisa dilihat; pindah ke outlet {{ $count->outlet?->name }} untuk menghitung atau menyelesaikannya.</span>
+            @if (app(\App\Support\CurrentOutlet::class)->canAccess($count->outlet_id))
+                <x-secondary-button size="sm" type="button" wire:click="switchToDocumentOutlet">
+                    <x-loading-label target="switchToDocumentOutlet" loading="Memindahkan...">Pindah ke {{ $count->outlet?->name }}</x-loading-label>
+                </x-secondary-button>
+            @endif
+        </div>
+    @endif
+
     {{-- Stepper --}}
     <ol class="grid grid-cols-3 gap-2 text-xs" aria-label="Tahap opname">
         @foreach ([1 => 'Hitung', 2 => 'Periksa', 3 => $status === StockCountStatus::Cancelled ? 'Dibatalkan' : 'Selesai'] as $number => $label)
@@ -137,7 +149,7 @@
                         <p class="text-[11px] text-slate-400">{{ $count->poster?->name ?? 'Pengguna terhapus' }} · belum dihitung: {{ $count->uncounted_policy === StockCount::UNCOUNTED_ZERO ? 'dianggap habis' : 'stoknya dibiarkan' }}</p>
                     </div>
                 </div>
-                @if ($canManage)
+                @if ($canManage && ! $otherOutlet)
                     <div class="mt-4 flex flex-wrap items-center gap-2">
                         <x-secondary-button size="sm" type="button" wire:click="createCorrection">
                             <i data-lucide="rotate-ccw" class="w-4 h-4"></i>
@@ -261,9 +273,9 @@
             @endif
 
             <div class="flex flex-wrap items-center gap-2 pt-1">
-                @if ($status === StockCountStatus::Review && $canManage)
+                @if (! $otherOutlet && $status === StockCountStatus::Review && $canManage)
                     <x-secondary-button size="sm" type="button" wire:click="showView('review')">Ke tahap Periksa</x-secondary-button>
-                @elseif ($status === StockCountStatus::Counting)
+                @elseif (! $otherOutlet && $status === StockCountStatus::Counting)
                     @if ($canManage)
                         <x-primary-button size="sm" type="button" wire:click="submit">
                             <x-loading-label target="submit" loading="Menyiapkan...">Lanjut ke Periksa</x-loading-label>

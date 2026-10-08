@@ -204,6 +204,7 @@ class StockCounts extends Component
                 'items',
                 'items as counted_items_count' => fn (Builder $query) => $query->whereNotNull('counted_qty'),
             ])
+            ->where('outlet_id', app(CurrentOutlet::class)->idOrPrimary())
             ->when($this->tab === 'open', fn (Builder $query) => $query->open())
             ->when($this->tab === 'posted', fn (Builder $query) => $query->where('status', StockCountStatus::Posted))
             ->when($this->tab === 'cancelled', fn (Builder $query) => $query->where('status', StockCountStatus::Cancelled))

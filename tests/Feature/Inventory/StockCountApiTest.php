@@ -101,3 +101,18 @@ test('serial scans report their result per unit', function () {
 
     $this->postJson("/api/v1/inventory/stock-counts/{$id}/unknown", ['barcode' => '123', 'quantity' => 2])->assertCreated();
 });
+
+test('a count can only be changed from its own outlet', function () {
+    $branch = makeOutlet(['code' => 'CB1']);
+    $id = $this->postJson('/api/v1/inventory/stock-counts', ['scope' => 'all'])->json('data.id');
+    $other = ['X-Outlet-Id' => (string) $branch->id];
+
+    $this->getJson('/api/v1/inventory/stock-counts?status=open', $other)->assertOk()->assertJsonCount(0, 'data');
+    $this->postJson("/api/v1/inventory/stock-counts/{$id}/submit", [], $other)->assertStatus(422)->assertJsonPath('reason', 'stock_count_other_outlet');
+    $this->postJson("/api/v1/inventory/stock-counts/{$id}/entries", ['entries' => [['client_uuid' => (string) Str::uuid(), 'product_id' => $this->product->id, 'quantity' => 1]]], $other)
+        ->assertOk()->assertJsonPath('data.0.reason', 'stock_count_other_outlet');
+
+    $this->getJson('/api/v1/inventory/stock-counts?status=open')->assertOk()->assertJsonCount(1, 'data');
+    $this->postJson("/api/v1/inventory/stock-counts/{$id}/entries", ['entries' => [['client_uuid' => (string) Str::uuid(), 'product_id' => $this->product->id, 'quantity' => 1]]])
+        ->assertOk()->assertJsonPath('data.0.status', 'saved');
+});

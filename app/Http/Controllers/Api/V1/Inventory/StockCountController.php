@@ -32,10 +32,10 @@ class StockCountController extends Controller
     /**
      * Daftar opname.
      *
-     * Opname di outlet yang boleh diakses akun ini, terbaru dulu.
+     * Opname di outlet aktif, terbaru dulu.
      */
     #[ApiQuery('status', description: '`open` untuk yang masih berjalan, atau satu status.', enum: ['open', 'counting', 'review', 'posting', 'posted', 'cancelled'])]
-    #[ApiQuery('outlet_id', type: 'integer', description: 'Filter outlet.')]
+    #[ApiQuery('outlet_id', type: 'integer', description: 'Outlet lain yang boleh diakses; bawaannya outlet aktif (header `X-Outlet-Id`).')]
     #[ApiResponse(StockCountResource::class, paginated: true)]
     public function index(Request $request): AnonymousResourceCollection
     {
@@ -47,7 +47,7 @@ class StockCountController extends Controller
             ->withCount(['items', 'items as counted_items_count' => fn (Builder $query) => $query->whereNotNull('counted_qty')])
             ->when($status === 'open', fn (Builder $query) => $query->open())
             ->when(StockCountStatus::tryFrom($status), fn (Builder $query, StockCountStatus $value) => $query->where('status', $value))
-            ->when($request->integer('outlet_id'), fn (Builder $query, int $outletId) => $query->where('outlet_id', $outletId))
+            ->where('outlet_id', $request->integer('outlet_id') ?: app(CurrentOutlet::class)->idOrPrimary())
             ->latest('id')
             ->paginate($this->perPage($request));
 
@@ -171,6 +171,7 @@ class StockCountController extends Controller
     public function addItems(Request $request, StockCount $stockCount, StockCountService $counts): JsonResponse
     {
         $this->ensureCan($request, 'inventory.opname.count');
+        $this->ensureActiveOutlet($stockCount);
         $data = $request->validate(['product_ids' => ['required', 'array', 'min:1', 'max:500'], 'product_ids.*' => ['integer']]);
 
         $added = $counts->addProducts($stockCount, $request->user(), $data['product_ids']);
@@ -244,6 +245,12 @@ class StockCountController extends Controller
         ksort($data['entries']);
 
         foreach ($data['entries'] as $entry) {
+            if ($rejection = $this->otherOutletRejection($stockCount, $entry['client_uuid'])) {
+                $results[] = $rejection;
+
+                continue;
+            }
+
             $existing = StockCountEntry::query()->where('client_uuid', $entry['client_uuid'])->exists();
 
             try {
@@ -283,6 +290,7 @@ class StockCountController extends Controller
     public function voidEntry(Request $request, StockCount $stockCount, StockCountEntry $entry, StockCountService $counts): StockCountEntryResource
     {
         $this->ensureCan($request, 'inventory.opname.count');
+        $this->ensureActiveOutlet($stockCount);
         abort_unless($entry->item?->stock_count_id === $stockCount->id, 404);
 
         $voided = $counts->voidEntry($entry, $request->user());
@@ -315,6 +323,12 @@ class StockCountController extends Controller
         ksort($data['serials']);
 
         foreach ($data['serials'] as $scan) {
+            if ($rejection = $this->otherOutletRejection($stockCount, $scan['client_uuid'] ?? null)) {
+                $results[] = [...$rejection, 'serial' => $scan['serial']];
+
+                continue;
+            }
+
             try {
                 $row = $counts->recordSerial($stockCount, $request->user(), [
                     ...$scan,
@@ -339,6 +353,7 @@ class StockCountController extends Controller
     public function storeUnknown(Request $request, StockCount $stockCount, StockCountService $counts): JsonResponse
     {
         $this->ensureCan($request, 'inventory.opname.count');
+        $this->ensureActiveOutlet($stockCount);
         $data = $request->validate([
             'barcode' => ['required', 'string', 'max:64'],
             'quantity' => ['required', 'numeric', 'gt:0', 'max:99999999'],
@@ -359,6 +374,7 @@ class StockCountController extends Controller
     public function submit(Request $request, StockCount $stockCount, StockCountService $counts): StockCountResource
     {
         $this->ensureCan($request, 'inventory.opname.count');
+        $this->ensureActiveOutlet($stockCount);
         $count = $counts->submit($stockCount, $request->user());
         StockCountUpdated::dispatch($count);
 
@@ -372,6 +388,7 @@ class StockCountController extends Controller
     public function reopen(Request $request, StockCount $stockCount, StockCountService $counts): StockCountResource
     {
         $this->ensureCan($request, 'inventory.opname.manage');
+        $this->ensureActiveOutlet($stockCount);
         $count = $counts->reopen($stockCount, $request->user());
         StockCountUpdated::dispatch($count);
 
@@ -400,6 +417,7 @@ class StockCountController extends Controller
     public function updateItem(Request $request, StockCount $stockCount, StockCountItem $item, StockCountService $counts): StockCountItemResource
     {
         $this->ensureCan($request, 'inventory.opname.manage');
+        $this->ensureActiveOutlet($stockCount);
         abort_unless($item->stock_count_id === $stockCount->id, 404);
 
         $data = $request->validate([
@@ -429,6 +447,7 @@ class StockCountController extends Controller
     public function post(Request $request, StockCount $stockCount, StockCountService $counts): StockCountResource
     {
         $this->ensureCan($request, 'inventory.opname.manage');
+        $this->ensureActiveOutlet($stockCount);
         $data = $request->validate(['uncounted_policy' => ['nullable', Rule::in([StockCount::UNCOUNTED_KEEP, StockCount::UNCOUNTED_ZERO])]]);
 
         $count = $counts->post($stockCount, $request->user(), $data['uncounted_policy'] ?? StockCount::UNCOUNTED_KEEP);
@@ -445,6 +464,7 @@ class StockCountController extends Controller
     public function cancel(Request $request, StockCount $stockCount, StockCountService $counts): StockCountResource
     {
         $this->ensureCan($request, 'inventory.opname.manage');
+        $this->ensureActiveOutlet($stockCount);
         $data = $request->validate(['reason' => ['nullable', 'string', 'max:255']]);
 
         $count = $counts->cancel($stockCount, $request->user(), $data['reason'] ?? null);
@@ -464,6 +484,34 @@ class StockCountController extends Controller
     private function itemRelations(StockCount $count): array
     {
         return ['product.units', 'product.category', 'product.batches' => fn ($query) => $query->where('outlet_id', $count->outlet_id)->where('quantity', '>', 0)->fefo()];
+    }
+
+    /**
+     * Opname terikat ke outletnya: mengubahnya hanya dari outlet aktif yang sama (header `X-Outlet-Id`),
+     * supaya hitungan tidak masuk ke opname outlet lain setelah pengguna berganti outlet.
+     */
+    private function ensureActiveOutlet(StockCount $count): void
+    {
+        if (app(CurrentOutlet::class)->idOrPrimary() !== $count->outlet_id) {
+            throw new PosException($this->otherOutletMessage($count), 'stock_count_other_outlet', ['outlet_id' => $count->outlet_id]);
+        }
+    }
+
+    /**
+     * @return array{client_uuid: ?string, status: string, reason: string, error: string, context: object}|null
+     */
+    private function otherOutletRejection(StockCount $count, ?string $clientUuid): ?array
+    {
+        if (app(CurrentOutlet::class)->idOrPrimary() === $count->outlet_id) {
+            return null;
+        }
+
+        return ['client_uuid' => $clientUuid, 'status' => 'rejected', 'reason' => 'stock_count_other_outlet', 'error' => $this->otherOutletMessage($count), 'context' => (object) ['outlet_id' => $count->outlet_id]];
+    }
+
+    private function otherOutletMessage(StockCount $count): string
+    {
+        return "Opname {$count->number} milik outlet {$count->outlet?->name}. Pindah ke outlet itu dulu.";
     }
 
     private function ensureCan(Request $request, string $permission): void

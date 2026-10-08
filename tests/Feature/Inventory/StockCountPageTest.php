@@ -2,6 +2,7 @@
 
 use App\Enums\StockCountScope;
 use App\Enums\StockCountStatus;
+use App\Http\Middleware\IdentifyOutlet;
 use App\Livewire\Dashboard;
 use App\Livewire\Inventory\StockCounts;
 use App\Livewire\Inventory\StockCountShow;
@@ -12,6 +13,7 @@ use App\Models\StockCount;
 use App\Services\Pos\StockCountService;
 use App\Services\Pos\StockCountSpreadsheet;
 use App\Services\Pos\StockCountVariance;
+use App\Support\CurrentOutlet;
 use Illuminate\Http\UploadedFile;
 use Livewire\Livewire;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
@@ -149,4 +151,30 @@ test('a count ten times the system stock needs a second press and held bills fla
     app(StockCountService::class)->preview($count);
 
     expect($item->fresh()->hasFlag(StockCountVariance::FLAG_PENDING_HELD_ORDER))->toBeTrue();
+});
+
+test('a count belongs to its outlet: switching the active outlet makes it read-only and hides it from the list', function () {
+    $branch = makeOutlet(['code' => 'CB1', 'name' => 'Cabang B']);
+    $count = app(StockCountService::class)->start($this->admin, $this->main->id, StockCountScope::All);
+    $item = $count->items()->sole();
+
+    session([IdentifyOutlet::SESSION_KEY => $branch->id]);
+    app(CurrentOutlet::class)->set($branch->id);
+
+    Livewire::test(StockCounts::class)->assertDontSee($count->number);
+
+    Livewire::test(StockCountShow::class, ['stockCount' => $count])
+        ->assertSee('hanya bisa dilihat')
+        ->assertSee('Pindah ke '.$this->main->name)
+        ->assertDontSee('Lanjut ke Periksa')
+        ->set('code', '8990001')->call('scan')
+        ->call('openEntry', $item->id)
+        ->assertNotDispatched('open-modal')
+        ->call('submit')
+        ->call('switchToDocumentOutlet')
+        ->assertRedirect(route('inventory.opname.show', $count));
+
+    expect($count->fresh()->entries()->count())->toBe(0)
+        ->and($count->fresh()->status)->toBe(StockCountStatus::Counting)
+        ->and(session(IdentifyOutlet::SESSION_KEY))->toBe($this->main->id);
 });
