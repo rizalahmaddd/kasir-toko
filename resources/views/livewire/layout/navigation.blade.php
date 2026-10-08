@@ -262,6 +262,7 @@ new class extends Component {
                     class="absolute bottom-full left-2 right-2 mb-1.5 rounded-xl shadow-xl bg-slate-900 border border-slate-800 overflow-hidden z-[60]"
                     :style="menuStyle" style="display: none;" @click="open = false">
                     <x-dropdown-link :href="route('profile')" wire:navigate>{{ __('Profil Saya') }}</x-dropdown-link>
+                    <x-dropdown-link :href="route('app.download')" target="_blank">{{ __('Unduh Aplikasi Android') }}</x-dropdown-link>
                     @if (auth()->user()->isSuperAdmin())
                         <x-dropdown-link :href="route('settings.subscription')" wire:navigate class="text-amber-400 hover:text-amber-300 flex items-center justify-between">
                             <span>{{ __('Paket & Langganan') }}</span>

@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\AndroidDownloadController;
 use App\Http\Controllers\Api\OpenApiDocumentController;
 use App\Http\Controllers\BrandingLogoController;
 use App\Livewire\Dashboard;
@@ -37,6 +38,12 @@ Route::view('terms-of-service', 'legal.terms')->name('legal.terms');
 Route::view('ketentuan-layanan', 'legal.terms');
 Route::view('delete-account', 'legal.delete_account')->name('legal.delete-account');
 Route::view('hapus-akun', 'legal.delete_account');
+
+Route::get('unduh-aplikasi', [AndroidDownloadController::class, 'show'])->name('app.download');
+Route::redirect('download', '/unduh-aplikasi');
+Route::get('unduh-aplikasi/android/{abi}', [AndroidDownloadController::class, 'download'])
+    ->middleware('throttle:30,1')
+    ->name('app.download.apk');
 
 require __DIR__.'/auth.php';
 require __DIR__.'/pos.php';
