@@ -70,6 +70,8 @@ class CashierController extends Controller
             'service_charge_rate' => ['sometimes', 'nullable', 'numeric', 'min:0', 'max:100'],
             'service_charge_dine_in_only' => ['sometimes', 'boolean'],
             'photo_retention_years' => ['sometimes', 'integer', 'min:0', 'max:30'],
+            'near_expiry_discount_percent' => ['sometimes', 'numeric', 'min:0', 'max:90'],
+            'near_expiry_discount_days' => ['sometimes', 'integer', 'min:0', 'max:60'],
         ]);
 
         $settings = [];
@@ -99,6 +101,12 @@ class CashierController extends Controller
         }
         if (array_key_exists('receipt_footer', $validated)) {
             $settings['pos.receipt_footer'] = trim((string) $validated['receipt_footer']);
+        }
+
+        foreach (['near_expiry_discount_percent', 'near_expiry_discount_days'] as $key) {
+            if (array_key_exists($key, $validated)) {
+                $settings["pos.{$key}"] = (string) $validated[$key];
+            }
         }
 
         if (array_key_exists('photo_retention_years', $validated)) {
@@ -169,6 +177,7 @@ class CashierController extends Controller
             'modifiers_enabled' => Features::enabled('business.modifiers'),
             'tiered_price_enabled' => Features::enabled('business.tiered-price'),
             'variants_enabled' => Features::enabled('business.variants'),
+            'near_expiry_discount_percent' => PosSettings::nearExpiryDiscountPercent(),
             'serials_enabled' => Features::enabled('business.serial-number'),
             'pre_order_enabled' => Features::enabled('business.pre-order') && $user->can('orders.manage'),
             'delivery_note_enabled' => Features::enabled('business.delivery-note'),
@@ -368,6 +377,11 @@ class CashierController extends Controller
      * `track_serial` wajib `items.*.serials` sebanyak quantity (`serial_required`, `serial_unavailable`; offline diterima &
      * ditandai `serial_unverified`). Pelunasan pesanan: kirim `customer_order_id`; DP pesanan dipotong dari total, jadi
      * `payments` cukup menutup sisanya (`order_closed`, `deposit_exceeds_total`).
+     *
+     * Diskon ED dekat: baris satuan dasar produk ber-batch kirim `auto_discount` = round(price × min(quantity, sisa
+     * near_expiry_quantity) × near_expiry_discount_percent / 100), sisa dihitung berurutan per produk dari baris pertama.
+     * Potongan ini ditambahkan ke `discount` baris dalam rumus; beda dengan server ditolak `near_expiry_changed`
+     * (context.near_expiry per product_id: quantity & percent).
      *
      * Penolakan bisnis dikembalikan 422 dengan `reason`: `no_shift`, `forbidden_discount`,
      * `unavailable` (context.product_ids), `price_changed` (context.prices), `insufficient_stock`

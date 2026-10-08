@@ -18,3 +18,7 @@ test('tier prices match the shared parity fixture', function (array $case) {
 test('kitchen line signatures match the shared parity fixture', function (array $case) {
     expect(KitchenTicketService::signature($case['line']))->toBe($case['expected']);
 })->with(array_map(fn (array $case) => [$case], $fixture['signatures']));
+
+test('near-expiry discounts match the shared parity fixture', function (array $case) {
+    expect(CartCalculator::nearExpiryDiscount($case['price'], (float) $case['quantity'], (float) $case['available'], (float) $case['percent']))->toBe($case['expected']);
+})->with(array_map(fn (array $case) => [$case], $fixture['near_expiry']));

@@ -31,6 +31,8 @@ class PosSettings
         'pos.allow_controlled_drugs' => '0',
         'pos.service_charge_rate' => '0',
         'pharmacy.photo_retention_years' => '0',
+        'pos.near_expiry_discount_percent' => '0',
+        'pos.near_expiry_discount_days' => '2',
         'pos.service_charge_dine_in_only' => '1',
     ];
 
@@ -165,6 +167,19 @@ class PosSettings
     public static function serviceChargeDineInOnly(): bool
     {
         return self::get('pos.service_charge_dine_in_only') === '1' && Features::enabled('business.order-type');
+    }
+
+    /**
+     * Potongan otomatis (persen) untuk unit dari batch yang kedaluwarsa dalam nearExpiryDiscountDays(); 0 = mati.
+     */
+    public static function nearExpiryDiscountPercent(): float
+    {
+        return Features::enabled('business.batch-expiry') ? max(0, min(90, (float) self::get('pos.near_expiry_discount_percent'))) : 0.0;
+    }
+
+    public static function nearExpiryDiscountDays(): int
+    {
+        return max(0, min(60, (int) self::get('pos.near_expiry_discount_days')));
     }
 
     /**

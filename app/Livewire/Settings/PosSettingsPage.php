@@ -58,6 +58,10 @@ class PosSettingsPage extends Component
 
     public string $photoRetentionYears = '0';
 
+    public string $nearExpiryPercent = '0';
+
+    public string $nearExpiryDays = '2';
+
     public string $qrisText = '';
 
     /** @var TemporaryUploadedFile|null */
@@ -88,6 +92,8 @@ class PosSettingsPage extends Component
         $this->serviceChargeRate = PosSettings::tenantValue('pos.service_charge_rate');
         $this->serviceChargeDineInOnly = PosSettings::tenantValue('pos.service_charge_dine_in_only') === '1';
         $this->photoRetentionYears = (string) PosSettings::prescriptionPhotoRetentionYears();
+        $this->nearExpiryPercent = PosSettings::tenantValue('pos.near_expiry_discount_percent');
+        $this->nearExpiryDays = PosSettings::tenantValue('pos.near_expiry_discount_days');
     }
 
     public function updatedQrisImage(): void
@@ -149,6 +155,7 @@ class PosSettingsPage extends Component
 
         $this->taxRate = str_replace(',', '.', trim($this->taxRate));
         $this->serviceChargeRate = str_replace(',', '.', trim($this->serviceChargeRate)) ?: '0';
+        $this->nearExpiryPercent = str_replace(',', '.', trim($this->nearExpiryPercent)) ?: '0';
         $validated = $this->validate([
             'taxEnabled' => ['boolean'],
             'taxRate' => ['required_if:taxEnabled,true', 'nullable', 'numeric', 'min:0', 'max:100'],
@@ -169,6 +176,8 @@ class PosSettingsPage extends Component
             'serviceChargeRate' => ['required', 'numeric', 'min:0', 'max:100'],
             'serviceChargeDineInOnly' => ['boolean'],
             'photoRetentionYears' => ['required', 'integer', 'min:0', 'max:30'],
+            'nearExpiryPercent' => ['required', 'numeric', 'min:0', 'max:90'],
+            'nearExpiryDays' => ['required', 'integer', 'min:0', 'max:60'],
         ]);
 
         $quickCash = collect(preg_split('/[\s,;]+/', (string) $validated['quickCash']))
@@ -199,6 +208,8 @@ class PosSettingsPage extends Component
             'pos.service_charge_rate' => (string) (float) $validated['serviceChargeRate'],
             'pos.service_charge_dine_in_only' => $validated['serviceChargeDineInOnly'] ? '1' : '0',
             'pharmacy.photo_retention_years' => (string) (int) $validated['photoRetentionYears'],
+            'pos.near_expiry_discount_percent' => (string) (float) $validated['nearExpiryPercent'],
+            'pos.near_expiry_discount_days' => (string) (int) $validated['nearExpiryDays'],
         ]);
 
         $this->quickCash = $quickCash->implode(', ');

@@ -21,7 +21,8 @@ use Illuminate\Http\Resources\Json\JsonResource;
  * `price_tiers` harga grosir satuan dasar (kosong bila Harga Grosir mati), `modifier_groups` pilihan tambahan
  * yang ditanyakan kasir (hanya grup & pilihan aktif), `components` bahan racikan per 1 satuan dasar.
  * `variants` SKU anak (hanya untuk induk di katalog kasir; induk tidak bisa di-checkout), `track_serial` wajib memilih
- * nomor seri saat dijual (`matched_serial` terisi bila lookup cocok dengan nomor seri).
+ * nomor seri saat dijual (`matched_serial` terisi bila lookup cocok dengan nomor seri). `near_expiry_quantity` (katalog
+ * kasir) unit dari batch hampir kedaluwarsa yang mendapat potongan ED dekat (`near_expiry_discount_percent` di config).
  *
  * @mixin Product
  */
@@ -83,6 +84,7 @@ class ProductResource extends JsonResource
                 ])->values()->all()
                 : [],
             'track_serial' => $this->tracksSerials(),
+            'near_expiry_quantity' => $this->when($this->resource->getAttribute('near_expiry_quantity') !== null, fn () => number_format((float) $this->resource->getAttribute('near_expiry_quantity'), 3, '.', '')),
             'warranty_days' => $this->warranty_days,
             'matched_serial' => $this->when($this->resource->getAttribute('matched_serial') !== null, fn () => (string) $this->resource->getAttribute('matched_serial')),
             'components' => Features::enabled('business.components') ? $this->components->map(fn ($component) => [

@@ -15,6 +15,7 @@ use App\Models\Product;
 use App\Models\ProductSerial;
 use App\Models\ProductUnit;
 use App\Services\DocumentNumberGenerator;
+use App\Services\Pos\BatchService;
 use App\Services\Pos\CustomerOrderService;
 use App\Services\Pos\HeldOrderService;
 use App\Services\Pos\ModifierService;
@@ -154,6 +155,7 @@ class Cashier extends Component
      */
     public static function withVariants(Collection $products): Collection
     {
+        self::withNearExpiry($products);
         $parents = $products->filter(fn (Product $product) => $product->isVariantParent());
 
         if ($parents->isEmpty() || ! Features::enabled('business.variants')) {
@@ -163,7 +165,22 @@ class Cashier extends Component
         $children = Product::query()->withOutletData()->with(self::PAYLOAD_RELATIONS)->where('is_active', true)
             ->whereIn('parent_id', $parents->pluck('id'))->orderBy('name')->get()->groupBy('parent_id');
 
-        $parents->each(fn (Product $parent) => $parent->setRelation('variants', $children->get($parent->id, new Collection)));
+        $parents->each(fn (Product $parent) => $parent->setRelation('variants', self::withNearExpiry($children->get($parent->id, new Collection))));
+
+        return $products;
+    }
+
+    /**
+     * Jumlah unit dari batch hampir kedaluwarsa di outlet aktif (attribute near_expiry_quantity), untuk potongan ED dekat.
+     *
+     * @param  Collection<int, Product>  $products
+     * @return Collection<int, Product>
+     */
+    public static function withNearExpiry(Collection $products): Collection
+    {
+        $quantities = $products->isEmpty() ? [] : BatchService::nearExpiryQuantities($products->pluck('id'), app(CurrentOutlet::class)->idOrPrimary());
+
+        $products->each(fn (Product $product) => $product->setAttribute('near_expiry_quantity', $quantities[$product->id] ?? 0.0));
 
         return $products;
     }
@@ -242,7 +259,7 @@ class Cashier extends Component
         if (! $product && Features::enabled('business.multi-unit') && ($unit = ProductUnit::query()->where('barcode', $code)->first())) {
             $product = $query()->whereKey($unit->product_id)->first();
 
-            return $product ? [...self::productPayload($product), 'unit_id' => $unit->id] : null;
+            return $product ? [...self::productPayload(self::withNearExpiry(new Collection([$product]))->first()), 'unit_id' => $unit->id] : null;
         }
 
         $product ??= $query()->where('sku', $code)->first();
@@ -250,7 +267,7 @@ class Cashier extends Component
         if (! $product && Features::enabled('business.serial-number') && ($serial = ProductSerial::query()->available()->where('outlet_id', app(CurrentOutlet::class)->idOrPrimary())->where('serial', mb_strtoupper($code))->first())) {
             $product = $query()->whereKey($serial->product_id)->first();
 
-            return $product ? [...self::productPayload($product), 'serial_code' => $serial->serial] : null;
+            return $product ? [...self::productPayload(self::withNearExpiry(new Collection([$product]))->first()), 'serial_code' => $serial->serial] : null;
         }
 
         return $product ? self::productPayload(self::withVariants(new Collection([$product]))->first()) : null;
@@ -273,6 +290,7 @@ class Cashier extends Component
             ->whereIn('products.id', $ids)
             ->where('is_active', true)
             ->get()
+            ->pipe(fn (Collection $products) => self::withNearExpiry($products))
             ->mapWithKeys(fn (Product $product) => [$product->id => self::productPayload($product)])
             ->all();
     }
@@ -453,6 +471,7 @@ class Cashier extends Component
             'rx' => $product->requires_prescription && Features::enabled('business.prescription'),
             'tiers' => Features::enabled('business.tiered-price') ? $product->priceTiers->map(fn ($tier) => ['min' => (float) $tier->min_quantity, 'price' => (int) $tier->price])->values()->all() : [],
             'modifier_groups' => Features::enabled('business.modifiers') ? ModifierService::payload($product) : [],
+            'near_expiry' => (float) ($product->getAttribute('near_expiry_quantity') ?? 0) > 0 ? (float) $product->getAttribute('near_expiry_quantity') : 0,
             'serial' => $product->tracksSerials(),
             'variant' => $product->variantLabel(),
             'variants' => Features::enabled('business.variants') && $product->isVariantParent() && $product->relationLoaded('variants')
@@ -502,7 +521,7 @@ class Cashier extends Component
         }
 
         $cart = $orders->cartFor($order);
-        $products = Product::query()->withOutletData()->with(self::PAYLOAD_RELATIONS)->whereIn('products.id', collect($cart['items'])->pluck('product_id'))->get()->keyBy('id');
+        $products = self::withNearExpiry(Product::query()->withOutletData()->with(self::PAYLOAD_RELATIONS)->whereIn('products.id', collect($cart['items'])->pluck('product_id'))->get())->keyBy('id');
 
         return [
             ...$cart,
@@ -566,6 +585,7 @@ class Cashier extends Component
             'orderToLoad' => Features::enabled('business.pre-order') ? request()->integer('order') ?: null : null,
             'modifiers' => Features::enabled('business.modifiers'),
             'tieredPrice' => Features::enabled('business.tiered-price'),
+            'nearExpiryPercent' => PosSettings::nearExpiryDiscountPercent(),
             'orderType' => [
                 'enabled' => Features::enabled('business.order-type'),
                 'options' => collect(OrderType::cases())->map(fn (OrderType $type) => ['value' => $type->value, 'label' => $type->shortLabel()])->all(),

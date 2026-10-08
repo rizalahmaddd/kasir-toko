@@ -202,6 +202,32 @@ class SaleService
             throw new PosException("Harga {$names} sudah berubah. Keranjang diperbarui dengan harga terbaru, periksa lalu bayar lagi.", 'price_changed', ['prices' => $priceChanges, 'unit_prices' => $unitPriceChanges]);
         }
 
+        $nearExpiry = BatchService::nearExpiryQuantities($productIds, $outletId);
+        $nearPercent = PosSettings::nearExpiryDiscountPercent();
+        $autoDiscounts = [];
+        $nearExpiryChanged = false;
+        $nearLeft = $nearExpiry;
+        foreach ($data['items'] as $index => $item) {
+            $product = $products->get($item['product_id']);
+            $expected = 0;
+
+            if (! isset($item['unit_id']) && isset($nearLeft[$product->id])) {
+                $quantity = (float) $item['quantity'];
+                $expected = CartCalculator::nearExpiryDiscount($priceOf($product), $quantity, $nearLeft[$product->id], $nearPercent);
+                $nearLeft[$product->id] = round(max(0, $nearLeft[$product->id] - $quantity), 3);
+            }
+
+            $sent = (int) ($item['auto_discount'] ?? 0);
+            $nearExpiryChanged = $nearExpiryChanged || $sent !== $expected;
+            $autoDiscounts[$index] = $offline ? max(0, $sent) : $expected;
+        }
+
+        if ($nearExpiryChanged && ! $offline) {
+            throw new PosException('Stok yang hampir kedaluwarsa berubah sehingga potongan ED dekat ikut berubah. Keranjang diperbarui, periksa lalu bayar lagi.', 'near_expiry_changed', [
+                'near_expiry' => collect($productIds)->mapWithKeys(fn (int $id) => [$id => ['quantity' => $nearExpiry[$id] ?? 0, 'percent' => $nearPercent]])->all(),
+            ]);
+        }
+
         $modifierLines = Features::enabled('business.modifiers') || collect($data['items'])->contains(fn (array $item) => ! empty($item['modifiers']))
             ? $this->modifiers->resolve($data['items'], $products, $modifiers, $offline)
             : ['lines' => [], 'flags' => []];
@@ -242,7 +268,7 @@ class SaleService
             'price' => $priceOf($products->get($item['product_id']), $unitOf($item)),
             'modifiers' => $modifierLines['lines'][$index]['total'] ?? 0,
             'quantity' => (float) $item['quantity'],
-            'discount' => (int) ($item['discount'] ?? 0),
+            'discount' => (int) ($item['discount'] ?? 0) + $autoDiscounts[$index],
         ])->all();
 
         $totals = CartCalculator::calculate($lines, $data['discount_type'] ?? null, (float) ($data['discount_value'] ?? 0), $taxRate, $serviceRate);
@@ -346,6 +372,7 @@ class SaleService
                 'prescription_item_id' => $prescription['items'][$product->id] ?? null,
                 'modifiers' => $modifierLine['snapshot'] !== [] ? $modifierLine['snapshot'] : null,
                 'modifiers_total' => $modifierLine['total'],
+                'auto_discount' => min($autoDiscounts[$index], $line['discount']),
             ]);
 
             $kitchenItems[] = [...$item, 'name' => $product->name, 'unit' => $saleItem->unit, 'modifiers' => $modifierLine['snapshot']];
@@ -575,6 +602,7 @@ class SaleService
             'table_label' => ['nullable', 'string', 'max:30'],
             'kitchen_sent' => ['nullable', 'array', 'max:300'],
             'kitchen_sent.*' => ['numeric', 'min:0'],
+            'items.*.auto_discount' => ['nullable', 'integer', 'min:0'],
             'items.*.serials' => ['nullable', 'array', 'max:500'],
             'items.*.serials.*' => ['string', 'max:64'],
             'customer_order_id' => ['nullable', 'integer'],

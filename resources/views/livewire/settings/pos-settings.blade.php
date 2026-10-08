@@ -115,6 +115,19 @@
                         <x-text-input wire:model="expiryWarningDays" id="expiryWarningDays" inputmode="numeric" class="w-full" />
                         <x-input-error :messages="$errors->get('expiryWarningDays')" class="mt-1.5" />
                     </div>
+                    <div class="grid grid-cols-2 gap-3.5">
+                        <div>
+                            <x-input-label for="nearExpiryPercent" value="Diskon otomatis ED dekat (%)" />
+                            <x-text-input wire:model="nearExpiryPercent" id="nearExpiryPercent" inputmode="decimal" class="w-full font-mono" placeholder="0 = mati" />
+                            <x-input-error :messages="$errors->get('nearExpiryPercent')" class="mt-1.5" />
+                        </div>
+                        <div>
+                            <x-input-label for="nearExpiryDays" value="Berlaku bila ED ≤ (hari)" />
+                            <x-text-input wire:model="nearExpiryDays" id="nearExpiryDays" inputmode="numeric" class="w-full font-mono" />
+                            <x-input-error :messages="$errors->get('nearExpiryDays')" class="mt-1.5" />
+                        </div>
+                    </div>
+                    <p class="text-[11px] text-slate-400 -mt-1.5">Unit yang diambil dari batch yang kedaluwarsa dalam rentang ini otomatis dipotong di kasir, mis. roti H-1. Hanya untuk penjualan dalam satuan dasar.</p>
                 </section>
             @endif
 

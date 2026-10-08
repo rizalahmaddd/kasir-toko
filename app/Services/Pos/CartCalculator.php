@@ -49,6 +49,19 @@ class CartCalculator
     }
 
     /**
+     * Potongan ED dekat untuk satu baris: unit yang masih tersedia di batch hampir kedaluwarsa ($available, sudah
+     * dikurangi baris sebelumnya untuk produk yang sama) dipotong $percent dari harga satuannya.
+     */
+    public static function nearExpiryDiscount(int $price, float $quantity, float $available, float $percent): int
+    {
+        if ($percent <= 0 || $available <= 0) {
+            return 0;
+        }
+
+        return (int) round($price * min($quantity, $available) * $percent / 100);
+    }
+
+    /**
      * Harga grosir satuan dasar: tingkat dengan min_quantity terbesar yang sudah tercapai, dan tidak pernah
      * lebih mahal dari harga biasa. $quantity = jumlah satuan dasar produk itu di seluruh baris tanpa satuan lain.
      *

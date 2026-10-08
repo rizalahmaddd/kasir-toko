@@ -26,6 +26,15 @@ export function calculate(lines, discountType, discountValue, taxRate, serviceRa
     return { lines: computed, subtotal, discountAmount, serviceAmount, taxAmount, total: base + serviceAmount + taxAmount };
 }
 
+// Potongan ED dekat satu baris; available = sisa unit ED dekat produk itu setelah baris sebelumnya.
+export function nearExpiryDiscount(price, quantity, available, percent) {
+    if (!(percent > 0) || !(available > 0)) {
+        return 0;
+    }
+
+    return Math.round((price * Math.min(Number(quantity), available) * percent) / 100);
+}
+
 export function tierPrice(basePrice, tiers, quantity) {
     let price = basePrice;
     let reached = -1;

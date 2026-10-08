@@ -6,7 +6,7 @@
  * server menolak checkout kalau totalnya berbeda.
  */
 
-import { calculate, lineSignature, tierPrice } from './cart-math';
+import { calculate, lineSignature, nearExpiryDiscount, tierPrice } from './cart-math';
 
 const rupiahFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 });
 const quantityFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 3 });
@@ -331,8 +331,26 @@ function posCashier(config) {
             return tierPrice(line.price, line.tiers, qty);
         },
 
+        // Potongan ED dekat per baris (key => rupiah): unit dari batch hampir kedaluwarsa dibagi berurutan antarbaris produk yang sama.
+        get autoDiscounts() {
+            const percent = this.config.nearExpiryPercent || 0;
+            const left = {};
+            const result = {};
+            for (const line of this.cart.items) {
+                if (line.unit_id || !(line.near_expiry > 0)) {
+                    result[line.key] = 0;
+                    continue;
+                }
+                left[line.product_id] ??= Number(line.near_expiry);
+                result[line.key] = nearExpiryDiscount(this.linePrice(line), line.quantity, left[line.product_id], percent);
+                left[line.product_id] = Math.max(0, Math.round((left[line.product_id] - Number(line.quantity)) * 1000) / 1000);
+            }
+            return result;
+        },
+
         get totals() {
-            const lines = this.cart.items.map((line) => ({ price: this.linePrice(line), modifiers: modifiersTotal(line), quantity: line.quantity, discount: line.discount || 0 }));
+            const auto = this.autoDiscounts;
+            const lines = this.cart.items.map((line) => ({ price: this.linePrice(line), modifiers: modifiersTotal(line), quantity: line.quantity, discount: (line.discount || 0) + (auto[line.key] || 0) }));
             return calculate(lines, this.cart.discountType, this.cart.discountValue, this.config.taxRate, this.serviceRate);
         },
 
@@ -349,7 +367,7 @@ function posCashier(config) {
         },
 
         lineDiscount(line) {
-            return Math.max(0, Math.min(Math.round(line.discount || 0), this.lineGross(line)));
+            return Math.max(0, Math.min(Math.round((line.discount || 0) + (this.autoDiscounts[line.key] || 0)), this.lineGross(line)));
         },
 
         lineTotal(line) {
@@ -464,6 +482,7 @@ function posCashier(config) {
                 line.quantity = current + 1;
                 line.price = unit ? unit.price : product.price;
                 line.tiers = this.config.tieredPrice ? product.tiers || [] : [];
+                line.near_expiry = product.near_expiry || 0;
                 line.stock = product.stock;
             } else {
                 this.cart.items.push({
@@ -487,6 +506,7 @@ function posCashier(config) {
                     stock: product.stock,
                     rx: !!product.rx,
                     tiers: this.config.tieredPrice ? product.tiers || [] : [],
+                    near_expiry: product.near_expiry || 0,
                     modifiers,
                     modifier_groups: groups,
                 });
@@ -834,6 +854,7 @@ function posCashier(config) {
                 }
                 line.units = this.config.multiUnit ? product.units || [] : [];
                 line.tiers = this.config.tieredPrice ? product.tiers || [] : [];
+                line.near_expiry = product.near_expiry || 0;
                 line.modifier_groups = this.config.modifiers ? product.modifier_groups || [] : [];
                 line.base_unit = product.unit;
                 line.base_price = product.price;
@@ -1338,6 +1359,7 @@ function posCashier(config) {
                     quantity: l.quantity,
                     price: this.linePrice(l),
                     discount: l.discount || 0,
+                    auto_discount: this.autoDiscounts[l.key] || 0,
                     note: l.note || null,
                     modifiers: (l.modifiers || []).map((m) => ({ id: m.id, name: m.name, price: m.price })),
                     serials: l.serial ? l.serials || [] : undefined,
@@ -1447,6 +1469,13 @@ function posCashier(config) {
                     line.serials = (line.serials || []).filter((s) => !(context.serials || []).includes(s));
                     this.editSerials(line);
                 }
+            } else if (reason === 'near_expiry_changed') {
+                Object.entries(context.near_expiry || {}).forEach(([id, info]) => {
+                    this.cart.items.filter((l) => l.product_id === Number(id)).forEach((l) => (l.near_expiry = info.quantity));
+                });
+                this.config.nearExpiryPercent = Object.values(context.near_expiry || {})[0]?.percent ?? this.config.nearExpiryPercent;
+                this.pay.lines = [];
+                this.pay.amount = '';
             } else if (reason === 'order_closed') {
                 this.cart.customerOrder = null;
             } else if (reason === 'modifier_unavailable') {

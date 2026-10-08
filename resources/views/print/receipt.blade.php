@@ -60,7 +60,7 @@
                 <div class="row muted"><span>&nbsp; + {{ $modifier['name'] ?? '' }}</span><span>{{ ($modifier['price'] ?? 0) > 0 ? number_format($modifier['price'], 0, ',', '.') : '' }}</span></div>
             @endforeach
             @if ($item->discount_amount > 0)
-                <div class="row"><span>&nbsp; Diskon</span><span>-{{ number_format($item->discount_amount, 0, ',', '.') }}</span></div>
+                <div class="row"><span>&nbsp; {{ $item->auto_discount > 0 && $item->auto_discount >= $item->discount_amount ? 'Diskon ED' : 'Diskon' }}</span><span>-{{ number_format($item->discount_amount, 0, ',', '.') }}</span></div>
             @endif
             @foreach (\App\Support\ProductAttributes::receiptLines($item->product?->custom_attributes) as $attributeLine)
                 <div class="muted">&nbsp; {{ $attributeLine }}</div>

@@ -225,3 +225,28 @@ test('the stock page counts each batch during opname', function () {
     expect((float) $batch->fresh()->quantity)->toBe(10.0)
         ->and((float) $product->fresh()->stock)->toBe(10.0);
 });
+
+test('units from a near-expiry batch get the automatic discount and stale screens are refused', function () {
+    Setting::putMany(['pos.near_expiry_discount_percent' => '30', 'pos.near_expiry_discount_days' => '2']);
+    $bread = Product::factory()->create(['name' => 'Roti Sobek', 'unit' => 'pcs', 'price' => 12000, 'stock' => 0, 'track_batch' => true]);
+    receiveBatch($bread, $this->user, 2, 'H1', today()->addDay()->toDateString());
+    receiveBatch($bread, $this->user, 10, 'H3', today()->addDays(5)->toDateString());
+    app(ShiftService::class)->open($this->user, 0);
+    $line = ['product_id' => $bread->id, 'quantity' => 3, 'price' => 12000];
+
+    $error = null;
+    try {
+        batchSale($this->user, $bread, 3, ['items' => [$line]]);
+    } catch (PosException $exception) {
+        $error = $exception;
+    }
+    expect($error?->reason)->toBe('near_expiry_changed')
+        ->and($error->context['near_expiry'][$bread->id])->toBe(['quantity' => 2.0, 'percent' => 30.0]);
+
+    $sale = batchSale($this->user, $bread, 3, ['items' => [[...$line, 'auto_discount' => 7200]]]);
+
+    expect($sale->total)->toBe(36000 - 7200)
+        ->and($sale->items->sole()->auto_discount)->toBe(7200);
+
+    $this->get(route('pos.receipt', $sale))->assertOk()->assertSee('Diskon ED');
+});

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
-import { calculate, lineSignature, tierPrice } from '../../resources/js/cart-math.js';
+import { calculate, lineSignature, nearExpiryDiscount, tierPrice } from '../../resources/js/cart-math.js';
 
 const fixture = JSON.parse(readFileSync(new URL('../fixtures/cart-parity.json', import.meta.url)));
 
@@ -22,4 +22,8 @@ fixture.tiers.forEach((c, i) => {
 
 fixture.signatures.forEach((c, i) => {
     test(`signature #${i + 1}`, () => assert.equal(lineSignature(c.line), c.expected));
+});
+
+fixture.near_expiry.forEach((c, i) => {
+    test(`near-expiry discount #${i + 1}`, () => assert.equal(nearExpiryDiscount(c.price, c.quantity, c.available, c.percent), c.expected));
 });

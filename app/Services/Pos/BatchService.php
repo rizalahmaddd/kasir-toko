@@ -7,6 +7,7 @@ use App\Models\Product;
 use App\Models\ProductBatch;
 use App\Models\ProductStock;
 use App\Support\NumberFormatter;
+use App\Support\PosSettings;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 
@@ -107,6 +108,34 @@ class BatchService
         }
 
         return [$batch->id => round($quantity, 3)];
+    }
+
+    /**
+     * Unit per produk di outlet ini yang kedaluwarsa dalam ambang diskon ED dekat. Batch yang sudah lewat ikut
+     * dihitung hanya bila toko mengizinkan menjual batch kedaluwarsa, sama seperti urutan FEFO di allocateOut().
+     *
+     * @param  iterable<int>  $productIds
+     * @return array<int, float> product_id => jumlah satuan dasar
+     */
+    public static function nearExpiryQuantities(iterable $productIds, int $outletId): array
+    {
+        if (PosSettings::nearExpiryDiscountPercent() <= 0) {
+            return [];
+        }
+
+        return ProductBatch::query()
+            ->whereIn('product_id', collect($productIds)->all())
+            ->where('outlet_id', $outletId)
+            ->where('quantity', '>', 0)
+            ->whereNotNull('expires_at')
+            ->whereDate('expires_at', '<=', today()->addDays(PosSettings::nearExpiryDiscountDays()))
+            ->when(PosSettings::blockExpiredSale(), fn ($query) => $query->whereDate('expires_at', '>=', today()))
+            ->whereHas('product', fn ($query) => $query->where('track_batch', true)->where('track_stock', true))
+            ->groupBy('product_id')
+            ->selectRaw('product_id, SUM(quantity) as total')
+            ->pluck('total', 'product_id')
+            ->map(fn ($total) => round((float) $total, 3))
+            ->all();
     }
 
     /**

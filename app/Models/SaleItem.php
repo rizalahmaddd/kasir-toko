@@ -29,6 +29,7 @@ class SaleItem extends Model
         'prescription_item_id',
         'modifiers',
         'modifiers_total',
+        'auto_discount',
     ];
 
     /**
@@ -109,6 +110,7 @@ class SaleItem extends Model
             'total' => 'integer',
             'modifiers' => 'array',
             'modifiers_total' => 'integer',
+            'auto_discount' => 'integer',
         ];
     }
 }
