@@ -116,6 +116,8 @@ return new class extends Migration
         Schema::dropIfExists('kitchen_tickets');
 
         Schema::table('held_orders', function (Blueprint $table) {
+            // MySQL dropped the implicit outlet_id FK index once this composite index covered it.
+            $table->index('outlet_id');
             $table->dropIndex(['outlet_id', 'table_label']);
             $table->dropColumn(['order_type', 'table_label']);
         });

@@ -110,7 +110,7 @@ test('product attributes follow the store type schema and stay when it changes',
         ->assertHasNoErrors();
 
     $product->refresh();
-    expect($product->custom_attributes)->toBe(['legacy_key' => 'tetap', 'active_ingredient' => 'Ibuprofen', 'dosage_form' => 'tablet'])
+    expect(collect($product->custom_attributes)->sortKeys()->all())->toBe(['active_ingredient' => 'Ibuprofen', 'dosage_form' => 'tablet', 'legacy_key' => 'tetap'])
         ->and($product->requires_prescription)->toBeTrue()
         ->and($product->attributes_search)->toBe('Ibuprofen');
 });

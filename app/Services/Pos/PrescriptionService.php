@@ -67,7 +67,7 @@ class PrescriptionService
      */
     public function update(Prescription $prescription, array $data, array $items): Prescription
     {
-        return DB::transaction(function () use ($prescription, $data, $items) {
+        return DB::transaction(function () use ($prescription, $data, $items): Prescription {
             $locked = Prescription::query()->with('items')->whereKey($prescription->id)->lockForUpdate()->firstOrFail();
 
             if ($locked->status !== PrescriptionStatus::Pending || $locked->items->contains(fn (PrescriptionItem $item) => (float) $item->quantity_dispensed > 0)) {

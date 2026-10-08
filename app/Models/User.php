@@ -79,7 +79,7 @@ class User extends Authenticatable
      */
     public static function usernameRules(?self $ignore = null): array
     {
-        return ['required', 'string', 'min:3', 'max:30', 'regex:/^[a-z][a-z0-9._]*$/', Rule::unique(self::class)->ignore($ignore?->id)];
+        return ['required', 'string', 'min:3', 'max:30', 'regex:/^[a-z][a-z0-9._]*$/', Rule::unique(self::class, 'username')->ignore($ignore?->id)];
     }
 
     /**
@@ -89,7 +89,7 @@ class User extends Authenticatable
      */
     public static function phoneRules(?self $ignore = null): array
     {
-        return ['nullable', 'string', 'regex:/^0\d{8,14}$/', Rule::unique(self::class)->ignore($ignore?->id)];
+        return ['nullable', 'string', 'regex:/^0\d{8,14}$/', Rule::unique(self::class, 'phone')->ignore($ignore?->id)];
     }
 
     /**

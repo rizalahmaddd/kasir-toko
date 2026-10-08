@@ -16,21 +16,22 @@ class CheckPaymentGateway extends Command
     {
         $this->info('--- DIAGNOSA KONFIGURASI SUMOPOD QRIS ---');
 
-        $envKey = env('SUMOPOD_API_KEY');
+        $envKey = getenv('SUMOPOD_API_KEY') ?: ($_ENV['SUMOPOD_API_KEY'] ?? null);
         $configKey = config('services.sumopod.api_key');
         $dbKey = Setting::platform('sumopod.api_key');
         $activeKey = $service->apiKey();
         $isConfigured = $service->isConfigured();
 
-        $this->line('1. ENV SUMOPOD_API_KEY: ' . ($envKey ? substr($envKey, 0, 8) . '...' . substr($envKey, -4) : '<KOSONG>'));
-        $this->line('2. CONFIG services.sumopod.api_key: ' . ($configKey ? substr($configKey, 0, 8) . '...' . substr($configKey, -4) : '<KOSONG>'));
-        $this->line('3. DATABASE Setting sumopod.api_key: ' . ($dbKey ? substr($dbKey, 0, 8) . '...' . substr($dbKey, -4) : '<KOSONG>'));
-        $this->line('4. API URL: ' . $service->apiUrl());
+        $this->line('1. ENV SUMOPOD_API_KEY: '.($envKey ? substr($envKey, 0, 8).'...'.substr($envKey, -4) : '<KOSONG>'));
+        $this->line('2. CONFIG services.sumopod.api_key: '.($configKey ? substr($configKey, 0, 8).'...'.substr($configKey, -4) : '<KOSONG>'));
+        $this->line('3. DATABASE Setting sumopod.api_key: '.($dbKey ? substr($dbKey, 0, 8).'...'.substr($dbKey, -4) : '<KOSONG>'));
+        $this->line('4. API URL: '.$service->apiUrl());
         $this->line('-----------------------------------------');
 
         if ($isConfigured) {
             $this->info('STATUS: AKTIF & SIAP DIGUNAKAN!');
-            $this->line('Key aktif: ' . substr($activeKey, 0, 8) . '...' . substr($activeKey, -4));
+            $this->line('Key aktif: '.substr($activeKey, 0, 8).'...'.substr($activeKey, -4));
+
             return self::SUCCESS;
         }
 

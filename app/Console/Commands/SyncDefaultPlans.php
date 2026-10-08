@@ -2,8 +2,10 @@
 
 namespace App\Console\Commands;
 
+use App\Models\Tenant;
 use App\Support\SaasPlans;
 use Illuminate\Console\Command;
+use Illuminate\Support\Facades\Cache;
 
 class SyncDefaultPlans extends Command
 {
@@ -21,13 +23,13 @@ class SyncDefaultPlans extends Command
             $this->warn('Melakukan reset paket ke 4 paket resmi (trial, free, pro, lifetime)...');
 
             // Jika ada tenant yang masih memakai plan 'basic', migrasikan ke 'free'
-            $migratedTenants = \App\Models\Tenant::where('plan', 'basic')->update(['plan' => 'free']);
+            $migratedTenants = Tenant::where('plan', 'basic')->update(['plan' => 'free']);
             if ($migratedTenants > 0) {
                 $this->line("  Migrasi {$migratedTenants} toko dari paket 'basic' ke 'free'.");
             }
 
             SaasPlans::save($officialPlans);
-            \Illuminate\Support\Facades\Cache::forget('settings.platform');
+            Cache::forget('settings.platform');
 
             $this->info('Berhasil mereset paket! Sekarang hanya ada 4 paket:');
             foreach ($officialPlans as $key => $p) {
@@ -57,7 +59,7 @@ class SyncDefaultPlans extends Command
         }
 
         SaasPlans::save($currentPlans);
-        \Illuminate\Support\Facades\Cache::forget('settings.platform');
+        Cache::forget('settings.platform');
 
         if (empty($added)) {
             $this->info('Semua paket sudah sesuai. Tidak ada perubahan baru.');

@@ -44,12 +44,17 @@ return new class extends Migration
 
     public function down(): void
     {
+        // Foreign keys go first: MySQL refuses to drop the composite indexes while an FK still relies on them.
+        foreach (self::TABLES as $name) {
+            Schema::table($name, fn (Blueprint $table) => $table->dropForeign(['outlet_id']));
+        }
+
         Schema::table('stock_movements', fn (Blueprint $table) => $table->dropIndex(['outlet_id', 'product_id', 'created_at']));
         Schema::table('cash_shifts', fn (Blueprint $table) => $table->dropIndex(['outlet_id', 'closed_at']));
         Schema::table('sales', fn (Blueprint $table) => $table->dropIndex(['outlet_id', 'status', 'sold_at']));
 
         foreach (self::TABLES as $name) {
-            Schema::table($name, fn (Blueprint $table) => $table->dropConstrainedForeignId('outlet_id'));
+            Schema::table($name, fn (Blueprint $table) => $table->dropColumn('outlet_id'));
         }
     }
 
