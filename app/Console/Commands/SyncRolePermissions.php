@@ -22,6 +22,8 @@ class SyncRolePermissions extends Command
 
     public const ORDER_PERMISSIONS = ['orders.manage'];
 
+    public const STOCK_COUNT_PERMISSIONS = ['inventory.opname.count', 'inventory.opname.manage', 'reports.stock.view'];
+
     protected $signature = 'saas:sync-role-permissions
                             {permission?* : Izin yang ditambahkan ke peran bawaan (default: izin outlet)}';
 

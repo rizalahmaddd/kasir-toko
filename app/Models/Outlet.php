@@ -121,7 +121,8 @@ class Outlet extends Model
         return Sale::query()->withoutGlobalScopes()->where('outlet_id', $this->id)->exists()
             || CashShift::query()->withoutGlobalScopes()->where('outlet_id', $this->id)->exists()
             || StockMovement::query()->withoutGlobalScopes()->where('outlet_id', $this->id)->exists()
-            || StockTransfer::query()->where(fn (Builder $query) => $query->where('from_outlet_id', $this->id)->orWhere('to_outlet_id', $this->id))->exists();
+            || StockTransfer::query()->where(fn (Builder $query) => $query->where('from_outlet_id', $this->id)->orWhere('to_outlet_id', $this->id))->exists()
+            || StockCount::query()->withoutGlobalScopes()->where('outlet_id', $this->id)->exists();
     }
 
     protected function casts(): array

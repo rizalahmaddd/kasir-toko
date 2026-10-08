@@ -2,12 +2,16 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\StockCountStatus;
 use App\Models\CashShift;
 use App\Models\Customer;
 use App\Models\CustomerOrder;
 use App\Models\DeliveryNote;
 use App\Models\KitchenTicket;
 use App\Models\Sale;
+use App\Models\StockCount;
+use App\Models\StockCountEntry;
+use App\Models\User;
 use App\Support\CurrentOutlet;
 use App\Support\OutletIdentity;
 use App\Support\PosSettings;
@@ -95,6 +99,48 @@ class PrintController extends Controller
             'shift' => $cashShift,
             'summary' => $cashShift->summary(),
             'width' => PosSettings::receiptWidth(),
+        ]);
+    }
+
+    /**
+     * Lembar hitung kosong per kategori. Kolom stok sistem hanya muncul bila opname tidak disembunyikan
+     * dari penghitung, atau yang mencetak adalah pengelola opname.
+     */
+    public function stockCountSheet(Request $request, StockCount $stockCount): View
+    {
+        abort_unless($request->user()->can('inventory.opname.count'), 403);
+
+        return view('print.stock-count-sheet', [
+            'count' => $stockCount->load('outlet'),
+            'items' => $stockCount->items()->with(['product.category', 'product.units'])
+                ->join('products', 'products.id', '=', 'stock_count_items.product_id')
+                ->leftJoin('categories', 'categories.id', '=', 'products.category_id')
+                ->orderByRaw('categories.name IS NULL')->orderBy('categories.name')->orderBy('products.name')
+                ->select('stock_count_items.*')
+                ->get(),
+            'showSystem' => ! $stockCount->blind_count || $request->user()->can('inventory.opname.manage'),
+            'multiOutlet' => app(CurrentOutlet::class)->isMultiOutlet(),
+        ]);
+    }
+
+    /**
+     * Berita acara opname: ringkasan dan daftar selisih, dengan tanda tangan penghitung dan penyetuju.
+     */
+    public function stockCountReport(Request $request, StockCount $stockCount): View
+    {
+        abort_unless($request->user()->can('inventory.opname.count'), 403);
+        abort_unless($stockCount->status === StockCountStatus::Posted, 404);
+
+        $items = $stockCount->items()->with('product')->where('variance_qty', '!=', 0)
+            ->orderByRaw('ABS(variance_qty * COALESCE(unit_cost, 0)) DESC')
+            ->get();
+
+        return view('print.stock-count-report', [
+            'count' => $stockCount->load(['outlet', 'creator', 'poster']),
+            'items' => $items,
+            'counters' => User::query()->whereIn('id', StockCountEntry::query()->whereIn('stock_count_item_id', $stockCount->items()->select('id'))->whereNull('voided_at')->select('user_id'))->orderBy('name')->pluck('name'),
+            'firstCountedAt' => StockCountEntry::query()->whereIn('stock_count_item_id', $stockCount->items()->select('id'))->whereNull('voided_at')->min('counted_at'),
+            'multiOutlet' => app(CurrentOutlet::class)->isMultiOutlet(),
         ]);
     }
 }

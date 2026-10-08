@@ -65,6 +65,7 @@ class Navigation
                             ['label' => 'Pilihan Tambahan', 'icon' => 'list-plus', 'route' => 'master-data.modifiers', 'feature' => 'business.modifiers', 'can' => 'view-master-data', 'keywords' => 'modifier varian topping ukuran level gula extra shot add-on'],
                             ['label' => 'Kategori', 'icon' => 'tags', 'route' => 'master-data.categories', 'active' => 'master-data.categories*', 'feature' => 'master-data.categories', 'can' => 'view-master-data', 'keywords' => 'kelompok jenis produk'],
                             ['label' => 'Stok Barang', 'icon' => 'warehouse', 'route' => 'inventory.stock', 'active' => 'inventory.stock', 'feature' => 'inventory.stock', 'can' => 'view-master-data', 'keywords' => 'stok masuk keluar opname gudang persediaan inventory'],
+                            ['label' => 'Stok Opname', 'icon' => 'clipboard-check', 'route' => 'inventory.opname', 'active' => 'inventory.opname*', 'feature' => 'inventory.opname', 'can' => 'inventory.opname.count', 'keywords' => 'opname hitung stok fisik audit gudang selisih'],
                             ['label' => 'Stok Kedaluwarsa', 'icon' => 'calendar-x-2', 'route' => 'inventory.expiry', 'feature' => 'business.batch-expiry', 'can' => 'view-master-data', 'pro' => true, 'keywords' => 'kedaluwarsa expired ed batch basi rusak'],
                             ['label' => 'Nomor Seri / IMEI', 'icon' => 'scan-barcode', 'route' => 'inventory.serials', 'feature' => 'business.serial-number', 'can' => 'view-master-data', 'keywords' => 'serial imei nomor seri garansi unit hp'],
                             ['label' => 'Transfer Stok', 'icon' => 'arrow-left-right', 'route' => 'inventory.transfers', 'active' => 'inventory.transfers*', 'feature' => 'inventory.transfer', 'can' => 'inventory.transfer', 'multi_outlet' => true, 'keywords' => 'pindah stok antar outlet cabang kirim barang'],
@@ -83,6 +84,7 @@ class Navigation
                         'feature' => 'reports',
                         'children' => [
                             ['label' => 'Laporan Penjualan', 'icon' => 'trending-up', 'route' => 'reports.sales', 'feature' => 'reports.sales', 'can' => 'reports.sales.view', 'pro' => true, 'keywords' => 'omzet laba profit terlaris rekap harian'],
+                            ['label' => 'Selisih Stok', 'icon' => 'clipboard-minus', 'route' => 'reports.stock-variance', 'feature' => 'reports.stock-variance', 'can' => 'reports.stock.view', 'pro' => true, 'keywords' => 'opname selisih stok hilang kurang lebih kehilangan'],
                             ['label' => 'Log Aktivitas', 'icon' => 'scroll-text', 'route' => 'reports.activity-log', 'feature' => 'reports.activity-log', 'can' => ['viewAny', Activity::class], 'pro' => true, 'keywords' => 'audit trail jejak riwayat login'],
                         ],
                     ],

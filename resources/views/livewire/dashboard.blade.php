@@ -100,6 +100,22 @@
         </div>
     @endif
 
+    @if ($openCounts->isNotEmpty())
+        <x-dashboard.panel title="Stok opname berjalan" icon="clipboard-check" :count="$openCounts->count()" :href="route('inventory.opname')">
+            <ul class="divide-y divide-slate-200 dark:divide-slate-800/60">
+                @foreach ($openCounts as $openCount)
+                    <x-dashboard.row
+                        :href="route('inventory.opname.show', $openCount)"
+                        :title="$openCount->number"
+                        :meta="$openCount->status->label().' · sejak '.$openCount->started_at?->translatedFormat('d M H:i')"
+                        :value="($openCount->items_count > 0 ? (int) floor($openCount->counted_items_count * 100 / $openCount->items_count) : 0).'%'"
+                        :badge="$openCount->started_at?->lt(now()->subDays(3)) ? 'LEBIH DARI 3 HARI' : null"
+                        badge-color="amber" />
+                @endforeach
+            </ul>
+        </x-dashboard.panel>
+    @endif
+
     @if ($openShifts->count() > 0)
         <x-dashboard.panel title="Shift yang sedang buka" icon="wallet" :count="$openShifts->count()" :href="route('shifts.index', ['status' => 'open'])">
             <ul class="divide-y divide-slate-200 dark:divide-slate-800/60">

@@ -29,6 +29,7 @@ use App\Models\Scopes\OutletAccessScope;
 use App\Models\User;
 use App\Services\DocumentNumberGenerator;
 use App\Support\CurrentOutlet;
+use App\Support\DeviceClock;
 use App\Support\Features;
 use App\Support\NumberFormatter;
 use App\Support\PosSettings;
@@ -50,6 +51,7 @@ class SaleService
         private ModifierService $modifiers,
         private KitchenTicketService $kitchen,
         private SerialService $serials,
+        private StockCountLateSaleReconciler $lateSales,
     ) {}
 
     /**
@@ -355,6 +357,7 @@ class SaleService
             $flags[] = 'outlet_locked_sync';
         }
         $allowExpired = $offline || ! PosSettings::blockExpiredSale();
+        $occurredAt = $offline ? DeviceClock::correct($data['occurred_at'] ?? null, $data['device_sent_at'] ?? null, $shift->opened_at) : null;
         $kitchenItems = [];
 
         foreach ($data['items'] as $index => $item) {
@@ -397,7 +400,7 @@ class SaleService
                 $movement = $this->stock->move($target, StockMovementType::Sale, -$demand['quantity'], $cashier, $sale, $sale->number, null, $outletId, [
                     'allow_expired' => $allowExpired,
                     'batch_id' => $demand['source'] === null && isset($item['batch_id']) ? (int) $item['batch_id'] : null,
-                ]);
+                ], $occurredAt);
 
                 if ($demand['source'] === null) {
                     foreach ($movement->batchLines as $batchLine) {
@@ -409,6 +412,10 @@ class SaleService
                     }
                 } else {
                     $saleItem->components()->create(['product_id' => $target->id, 'stock_movement_id' => $movement->id, 'quantity' => $demand['quantity'], 'source' => $demand['source']]);
+                }
+
+                if ($occurredAt !== null) {
+                    $this->lateSales->reconcile($sale, $saleItem, $target, $movement, $cashier, $demand['source'] === null ? (array) ($item['serials'] ?? []) : []);
                 }
 
                 if ($offline && $movement->batchLines->isNotEmpty() && ProductBatch::query()->whereIn('id', $movement->batchLines->pluck('product_batch_id'))->whereDate('expires_at', '<', today())->exists()) {
@@ -595,6 +602,8 @@ class SaleService
             'client_uuid' => ['required', 'uuid'],
             'outlet_id' => ['nullable', 'integer'],
             'offline' => ['nullable', 'boolean'],
+            'occurred_at' => ['nullable', 'date'],
+            'device_sent_at' => ['nullable', 'date'],
             'customer_id' => ['nullable', 'integer', TenantRule::exists('customers', 'id')->whereNull('deleted_at')],
             'items' => ['required', 'array', 'min:1', 'max:300'],
             'items.*.product_id' => ['required', 'integer'],

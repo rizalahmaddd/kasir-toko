@@ -3,6 +3,8 @@
 use App\Http\Controllers\PrintController;
 use App\Livewire\Inventory\ExpiryReport;
 use App\Livewire\Inventory\SerialNumbers;
+use App\Livewire\Inventory\StockCounts;
+use App\Livewire\Inventory\StockCountShow;
 use App\Livewire\Inventory\StockIndex;
 use App\Livewire\Inventory\StockTransfers;
 use App\Livewire\MasterData\Categories;
@@ -28,4 +30,10 @@ Route::middleware(['auth', 'verified', 'can:view-master-data'])->prefix('stok')-
     Route::get('transfer', StockTransfers::class)->middleware('can:inventory.transfer')->name('transfers');
     Route::get('kedaluwarsa', ExpiryReport::class)->middleware('pro')->name('expiry');
     Route::get('nomor-seri', SerialNumbers::class)->name('serials');
+    Route::middleware('can:inventory.opname.count')->group(function () {
+        Route::get('opname', StockCounts::class)->name('opname');
+        Route::get('opname/{stockCount}', StockCountShow::class)->name('opname.show');
+        Route::get('opname/{stockCount}/lembar', [PrintController::class, 'stockCountSheet'])->name('opname.sheet');
+        Route::get('opname/{stockCount}/cetak', [PrintController::class, 'stockCountReport'])->name('opname.print');
+    });
 });

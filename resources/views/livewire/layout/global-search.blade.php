@@ -86,6 +86,21 @@ new class extends Component
             ];
         }
 
+        if ($user->can('inventory.opname.count') && Features::enabled('inventory.opname')) {
+            $sections[] = [
+                'model'  => \App\Models\StockCount::class,
+                'fields' => ['number', 'note'],
+                'group'  => 'Stok Opname',
+                'icon'   => 'clipboard-check',
+                'color'  => 'sky',
+                'label'  => fn($r) => $r->number,
+                'url'    => fn($r) => route('inventory.opname.show', $r->id),
+                'sub'    => fn($r) => collect([$r->scope->label(), $r->started_at?->translatedFormat('d M Y'), $r->note])->filter()->implode(' · '),
+                'scope'  => fn($qb) => $qb->latest('id'),
+                'flags'  => fn($r) => [['label' => $r->status->label(), 'color' => $r->status->color()]],
+            ];
+        }
+
         if ($user->can('pharmacy.prescription.view') && Features::enabled('business.prescription')) {
             $sections[] = [
                 'model'  => Prescription::class,

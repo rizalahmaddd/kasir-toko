@@ -27,6 +27,7 @@ class StockTransferService
         private StockService $stock,
         private DocumentNumberGenerator $numbers,
         private SerialService $serials,
+        private StockCountGuard $countGuard,
     ) {}
 
     /**
@@ -48,6 +49,8 @@ class StockTransferService
         $from = $outlets->get($fromOutletId) ?? throw new PosException('Outlet asal tidak ditemukan.');
         $to = $outlets->get($toOutletId) ?? throw new PosException('Outlet tujuan tidak ditemukan.');
         $this->ensureUsable($from, $to);
+        $this->countGuard->ensureNotHeld(array_keys($items), $from->id);
+        $this->countGuard->ensureNotHeld(array_keys($items), $to->id);
 
         return DB::transaction(function () use ($user, $from, $to, $items, $note) {
             $products = Product::query()->whereIn('id', array_keys($items))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
@@ -115,6 +118,8 @@ class StockTransferService
             $this->ensureUsable($from, $to);
 
             $items = $locked->items()->get();
+            $this->countGuard->ensureNotHeld($items->pluck('product_id'), $from->id);
+            $this->countGuard->ensureNotHeld($items->pluck('product_id'), $to->id);
             $products = Product::withTrashed()->whereIn('id', $items->pluck('product_id'))->orderBy('id')->lockForUpdate()->get()->keyBy('id');
             $allowNegative = app(CurrentOutlet::class)->run($to->id, fn () => PosSettings::allowNegativeStock());
 

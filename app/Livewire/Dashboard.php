@@ -9,8 +9,10 @@ use App\Models\Customer;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\SaleItem;
+use App\Models\StockCount;
 use App\Models\User;
 use App\Support\CurrentOutlet;
+use App\Support\Features;
 use App\Support\NumberFormatter;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Collection as EloquentCollection;
@@ -282,6 +284,10 @@ class Dashboard extends Component
             'recentSales' => $this->recentSales(),
             'shortcuts' => $this->shortcuts(),
             'activities' => $this->recentActivities(),
+            'openCounts' => Auth::user()->can('inventory.opname.count') && Features::enabled('inventory.opname')
+                ? StockCount::query()->open()->when($this->outletFilterId(), fn ($query, int $outletId) => $query->where('outlet_id', $outletId))
+                    ->withCount(['items', 'items as counted_items_count' => fn ($query) => $query->whereNotNull('counted_qty')])->oldest('id')->get()
+                : collect(),
             'openShifts' => Auth::user()->can('shifts.manage') ? CashShift::query()->forOutlet($this->outletFilterId())->open()->with('user')->get() : collect(),
             'outletChoices' => $this->outletFilterChoices(),
         ]);

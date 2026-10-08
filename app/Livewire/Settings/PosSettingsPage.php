@@ -4,6 +4,8 @@ namespace App\Livewire\Settings;
 
 use App\Enums\PaymentMethod;
 use App\Models\Setting;
+use App\Services\Pos\StockCountService;
+use App\Services\Pos\StockCountVariance;
 use App\Support\PosSettings;
 use App\Support\Qris;
 use Illuminate\Validation\Rule;
@@ -64,6 +66,12 @@ class PosSettingsPage extends Component
 
     public string $qrisText = '';
 
+    public string $opnameReasonAbove = '0';
+
+    public string $opnameRecountPercent = '20';
+
+    public string $opnameAlertAbove = '0';
+
     /** @var TemporaryUploadedFile|null */
     public $qrisImage = null;
 
@@ -94,6 +102,9 @@ class PosSettingsPage extends Component
         $this->photoRetentionYears = (string) PosSettings::prescriptionPhotoRetentionYears();
         $this->nearExpiryPercent = PosSettings::tenantValue('pos.near_expiry_discount_percent');
         $this->nearExpiryDays = PosSettings::tenantValue('pos.near_expiry_discount_days');
+        $this->opnameReasonAbove = (string) (int) Setting::get(StockCountService::REASON_REQUIRED_ABOVE_KEY, '0');
+        $this->opnameRecountPercent = (string) (float) Setting::get(StockCountVariance::RECOUNT_PERCENT_KEY, '20');
+        $this->opnameAlertAbove = (string) (int) Setting::get(StockCountService::ALERT_ABOVE_KEY, '0');
     }
 
     public function updatedQrisImage(): void
@@ -156,6 +167,9 @@ class PosSettingsPage extends Component
         $this->taxRate = str_replace(',', '.', trim($this->taxRate));
         $this->serviceChargeRate = str_replace(',', '.', trim($this->serviceChargeRate)) ?: '0';
         $this->nearExpiryPercent = str_replace(',', '.', trim($this->nearExpiryPercent)) ?: '0';
+        $this->opnameReasonAbove = preg_replace('/\D/', '', $this->opnameReasonAbove) ?: '0';
+        $this->opnameAlertAbove = preg_replace('/\D/', '', $this->opnameAlertAbove) ?: '0';
+        $this->opnameRecountPercent = str_replace(',', '.', trim($this->opnameRecountPercent)) ?: '0';
         $validated = $this->validate([
             'taxEnabled' => ['boolean'],
             'taxRate' => ['required_if:taxEnabled,true', 'nullable', 'numeric', 'min:0', 'max:100'],
@@ -178,6 +192,9 @@ class PosSettingsPage extends Component
             'photoRetentionYears' => ['required', 'integer', 'min:0', 'max:30'],
             'nearExpiryPercent' => ['required', 'numeric', 'min:0', 'max:90'],
             'nearExpiryDays' => ['required', 'integer', 'min:0', 'max:60'],
+            'opnameReasonAbove' => ['required', 'integer', 'min:0', 'max:999999999999'],
+            'opnameRecountPercent' => ['required', 'numeric', 'min:0', 'max:1000'],
+            'opnameAlertAbove' => ['required', 'integer', 'min:0', 'max:999999999999'],
         ]);
 
         $quickCash = collect(preg_split('/[\s,;]+/', (string) $validated['quickCash']))
@@ -210,6 +227,9 @@ class PosSettingsPage extends Component
             'pharmacy.photo_retention_years' => (string) (int) $validated['photoRetentionYears'],
             'pos.near_expiry_discount_percent' => (string) (float) $validated['nearExpiryPercent'],
             'pos.near_expiry_discount_days' => (string) (int) $validated['nearExpiryDays'],
+            StockCountService::REASON_REQUIRED_ABOVE_KEY => (string) (int) $validated['opnameReasonAbove'],
+            StockCountVariance::RECOUNT_PERCENT_KEY => (string) (float) $validated['opnameRecountPercent'],
+            StockCountService::ALERT_ABOVE_KEY => (string) (int) $validated['opnameAlertAbove'],
         ]);
 
         $this->quickCash = $quickCash->implode(', ');

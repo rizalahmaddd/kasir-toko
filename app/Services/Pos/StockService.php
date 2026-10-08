@@ -16,6 +16,7 @@ use App\Models\User;
 use App\Services\StockAlertNotifier;
 use App\Support\CurrentOutlet;
 use App\Support\NumberFormatter;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\UniqueConstraintViolationException;
 use Illuminate\Support\Collection;
@@ -23,7 +24,7 @@ use Illuminate\Support\Facades\DB;
 
 class StockService
 {
-    public function __construct(private BatchService $batches, private SerialService $serials) {}
+    public function __construct(private BatchService $batches, private SerialService $serials, private StockCountGuard $countGuard) {}
 
     /**
      * Mutasi stok di satu outlet untuk produk yang sudah dikunci (lockForUpdate) oleh pemanggil.
@@ -32,12 +33,17 @@ class StockService
      *
      * Untuk produk ber-batch, $batch mengarahkan batch mana yang dipakai: number & expires_at (stok masuk),
      * restore (batal penjualan, product_batch_id => jumlah), lots (transfer masuk), batch_id (batch pilihan
-     * saat keluar), dan allow_expired (default true; checkout online mematikannya). Alokasi batch yang
-     * terjadi tersedia di relasi batchLines pada mutasi yang dikembalikan.
+     * saat keluar), count_deltas (opname dokumen, lihat BatchService::applyCountDeltas), dan allow_expired
+     * (default true; checkout online mematikannya). Alokasi batch yang terjadi tersedia di relasi batchLines
+     * pada mutasi yang dikembalikan.
      *
-     * @param  array{number?: ?string, expires_at?: ?string, restore?: array<int, float>, lots?: list<array{number: ?string, expires_at: ?string, quantity: float, unit_cost: ?int}>, batch_id?: ?int, allow_expired?: bool, counts?: array<int, float|int|string>, extra?: ?array{number: ?string, expires_at: ?string, quantity: float}}  $batch
+     * $occurredAt diisi bila mutasi terjadi lebih awal dari saat dicatat (penjualan offline); opname memakainya
+     * untuk mengenali penjualan yang terjadi sebelum barang dihitung. $notify false meredam peringatan stok
+     * menipis per produk, untuk pemrosesan massal yang mengirim ringkasannya sendiri.
+     *
+     * @param  array{number?: ?string, expires_at?: ?string, restore?: array<int, float>, lots?: list<array{number: ?string, expires_at: ?string, quantity: float, unit_cost: ?int}>, batch_id?: ?int, allow_expired?: bool, counts?: array<int, float|int|string>, count_deltas?: array{deltas: array<int, float>, new: list<array{number: ?string, expires_at: ?string, quantity: float}>}, extra?: ?array{number: ?string, expires_at: ?string, quantity: float}}  $batch
      */
-    public function move(Product $product, StockMovementType $type, float $quantity, ?User $user, ?Model $reference = null, ?string $note = null, ?int $unitCost = null, ?int $outletId = null, array $batch = []): StockMovement
+    public function move(Product $product, StockMovementType $type, float $quantity, ?User $user, ?Model $reference = null, ?string $note = null, ?int $unitCost = null, ?int $outletId = null, array $batch = [], ?CarbonInterface $occurredAt = null, bool $notify = true): StockMovement
     {
         $outletId ??= $this->currentOutletId();
         $stock = $this->lockStock($product, $outletId);
@@ -54,7 +60,9 @@ class StockService
         $product->stock = round((float) $product->stock + $quantity, 3);
         $product->saveQuietly();
 
-        app(StockAlertNotifier::class)->notifyIfNeeded($product, $before, $after, $outletId, $stock->min_stock !== null ? (float) $stock->min_stock : null);
+        if ($notify) {
+            app(StockAlertNotifier::class)->notifyIfNeeded($product, $before, $after, $outletId, $stock->min_stock !== null ? (float) $stock->min_stock : null);
+        }
 
         $movement = StockMovement::create([
             'outlet_id' => $outletId,
@@ -68,9 +76,10 @@ class StockService
             'reference_type' => $reference?->getMorphClass(),
             'reference_id' => $reference?->getKey(),
             'note' => $note,
+            'occurred_at' => $occurredAt,
         ]);
 
-        $signed = isset($batch['counts']);
+        $signed = isset($batch['counts']) || isset($batch['count_deltas']);
         $lines = collect($allocations)->map(fn (float $amount, int $batchId) => StockMovementBatch::query()->create([
             'stock_movement_id' => $movement->id,
             'product_batch_id' => $batchId,
@@ -87,6 +96,10 @@ class StockService
     private function allocateBatches(Product $product, StockMovementType $type, float $quantity, int $outletId, float $before, ?int $unitCost, array $intent): array
     {
         $this->batches->reconcile($product, $outletId, $before);
+
+        if (isset($intent['count_deltas'])) {
+            return $this->batches->applyCountDeltas($product, $outletId, $quantity, $intent['count_deltas']['deltas'] ?? [], $intent['count_deltas']['new'] ?? []);
+        }
 
         if (isset($intent['counts'])) {
             return $this->batches->applyCounts($product, $outletId, $intent['counts'], $intent['extra'] ?? null);
@@ -173,6 +186,16 @@ class StockService
         return $stocks;
     }
 
+    /**
+     * Stok produk di outlet tanpa mengunci atau membuat baris stok; nilainya sama dengan yang akan dipakai lockStock().
+     */
+    public function outletStock(Product $product, int $outletId): float
+    {
+        $stock = ProductStock::query()->where('product_id', $product->id)->where('outlet_id', $outletId)->value('stock');
+
+        return $stock === null ? $this->initialStock($product, $outletId) : (float) $stock;
+    }
+
     private function initialStock(Product $product, int $outletId): float
     {
         $primaryId = Outlet::query()->where('is_primary', true)->value('id');
@@ -216,6 +239,7 @@ class StockService
 
         $outletId ??= $this->currentOutletId();
         app(CurrentOutlet::class)->ensureOperational($outletId);
+        $this->countGuard->ensureNotHeld([$product->id], $outletId);
 
         return DB::transaction(function () use ($product, $type, $quantity, $user, $note, $unitCost, $outletId, $batch) {
             $locked = Product::query()->whereKey($product->id)->lockForUpdate()->firstOrFail();
@@ -229,7 +253,7 @@ class StockService
             }
 
             if ($type === StockMovementType::Opname && $locked->tracksSerials()) {
-                throw new PosException("{$locked->name} memakai nomor seri. Catat selisihnya lewat Stok Masuk atau Stok Keluar dengan nomor serinya.", 'serial_required');
+                throw new PosException("{$locked->name} memakai nomor seri. Hitung unitnya dengan scan IMEI lewat menu Stok Opname, atau catat lewat Stok Masuk/Keluar dengan nomor serinya.", 'serial_required');
             }
 
             $outletStock = (float) $this->lockStock($locked, $outletId)->stock;
@@ -285,6 +309,7 @@ class StockService
     {
         $outletId ??= $this->currentOutletId();
         app(CurrentOutlet::class)->ensureOperational($outletId);
+        $this->countGuard->ensureNotHeld([$product->id], $outletId);
 
         return DB::transaction(function () use ($product, $counts, $user, $note, $outletId, $extra) {
             $locked = Product::query()->whereKey($product->id)->lockForUpdate()->firstOrFail();

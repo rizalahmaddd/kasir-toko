@@ -104,6 +104,26 @@
             <section class="bg-slate-900/80 border border-slate-800/80 rounded-xl p-4 sm:p-5 space-y-3.5">
                 <h3 class="text-sm font-bold text-slate-100 flex items-center gap-2"><i data-lucide="warehouse" class="w-4 h-4 text-slate-400"></i> Stok</h3>
                 <x-checkbox-card wire:model="allowNegativeStock" label="Tetap boleh menjual saat stok di sistem habis" description="Berguna kalau barang fisik ada tapi stok belum dicatat. Stok bisa menjadi minus dan ditandai merah di halaman Stok." />
+                @if (\App\Support\Features::enabled('inventory.opname'))
+                    <div class="grid sm:grid-cols-3 gap-3.5 pt-1">
+                        <div>
+                            <x-input-label for="opnameReasonAbove" value="Opname: alasan wajib bila selisih di atas (Rp)" />
+                            <x-text-input wire:model="opnameReasonAbove" id="opnameReasonAbove" inputmode="numeric" class="w-full font-mono" placeholder="0 = tidak wajib" />
+                            <x-input-error :messages="$errors->get('opnameReasonAbove')" class="mt-1.5" />
+                        </div>
+                        <div>
+                            <x-input-label for="opnameRecountPercent" value="Sarankan hitung ulang bila selisih di atas (%)" />
+                            <x-text-input wire:model="opnameRecountPercent" id="opnameRecountPercent" inputmode="decimal" class="w-full font-mono" />
+                            <x-input-error :messages="$errors->get('opnameRecountPercent')" class="mt-1.5" />
+                        </div>
+                        <div>
+                            <x-input-label for="opnameAlertAbove" value="Kabari pemilik bila nilai kurang di atas (Rp)" />
+                            <x-text-input wire:model="opnameAlertAbove" id="opnameAlertAbove" inputmode="numeric" class="w-full font-mono" placeholder="0 = mati" />
+                            <x-input-error :messages="$errors->get('opnameAlertAbove')" class="mt-1.5" />
+                        </div>
+                    </div>
+                    <p class="text-[11px] text-slate-400 -mt-1.5">Persen dihitung dari stok sistem barang itu. Kabar ke pemilik dikirim saat opname diselesaikan, termasuk ke yang menyelesaikannya.</p>
+                @endif
             </section>
 
             @if (\App\Support\Features::enabled('business.batch-expiry'))

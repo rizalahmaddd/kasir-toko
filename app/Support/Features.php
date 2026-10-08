@@ -107,6 +107,11 @@ class Features
                     'description' => 'Posisi stok, penyesuaian stok, dan riwayat mutasi.',
                     'routes' => ['inventory.*'],
                 ],
+                'opname' => [
+                    'label' => 'Stok Opname',
+                    'description' => 'Dokumen hitung stok fisik per outlet: dihitung bersama (web & HP), diperiksa, lalu stok disesuaikan sebesar selisihnya.',
+                    'routes' => ['inventory.opname*'],
+                ],
                 'transfer' => [
                     'label' => 'Transfer Stok Antar Outlet',
                     'description' => 'Memindahkan stok dari satu outlet ke outlet lain.',
@@ -192,6 +197,11 @@ class Features
                     'label' => 'Laporan Penjualan',
                     'description' => 'Omzet, laba kotor, produk terlaris, dan rekap metode pembayaran.',
                     'routes' => ['reports.sales'],
+                ],
+                'stock-variance' => [
+                    'label' => 'Laporan Selisih Stok',
+                    'description' => 'Selisih stok hasil opname per periode, outlet, kategori, dan alasan, beserta nilainya.',
+                    'routes' => ['reports.stock-variance'],
                 ],
                 'activity-log' => [
                     'label' => 'Log Aktivitas',

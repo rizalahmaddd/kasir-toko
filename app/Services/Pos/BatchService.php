@@ -173,6 +173,77 @@ class BatchService
     }
 
     /**
+     * Opname dokumen: tiap batch ditambah/dikurangi sebesar selisihnya terhadap saldo saat dihitung, bukan
+     * disetel ke hasil hitung, supaya penjualan setelah barang dihitung tidak hilang. Sisa dari $total
+     * (hitungan tanpa batch dikurangi saldo batch yang tidak dihitung) diambil FEFO dari batch yang tidak
+     * dihitung, atau masuk ke batch tanpa nomor. Batch yang akan jadi minus dinolkan dan kekurangannya ikut sisa.
+     *
+     * @param  array<int, float>  $deltas  product_batch_id => selisih bertanda
+     * @param  list<array{number: ?string, expires_at: ?string, quantity: float}>  $newBatches
+     * @return array<int, float> perubahan bertanda per batch, totalnya sama dengan $total
+     */
+    public function applyCountDeltas(Product $product, int $outletId, float $total, array $deltas, array $newBatches = []): array
+    {
+        $changes = [];
+        $batches = ProductBatch::query()->where('product_id', $product->id)->where('outlet_id', $outletId)->whereIn('id', array_keys($deltas))->lockForUpdate()->get()->keyBy('id');
+
+        foreach ($deltas as $batchId => $delta) {
+            $batch = $batches->get((int) $batchId);
+            $delta = $batch ? max(round((float) $delta, 3), -(float) $batch->quantity) : 0.0;
+
+            if ($delta == 0.0) {
+                continue;
+            }
+
+            $batch->quantity = round((float) $batch->quantity + $delta, 3);
+            $batch->save();
+            $changes[$batch->id] = $delta;
+        }
+
+        foreach ($newBatches as $lot) {
+            if ((float) $lot['quantity'] <= 0) {
+                continue;
+            }
+
+            foreach ($this->receive($product, $outletId, (float) $lot['quantity'], $lot['number'], $lot['expires_at'], $product->cost_price, BatchSource::Adjustment) as $id => $amount) {
+                $changes[$id] = round(($changes[$id] ?? 0) + $amount, 3);
+            }
+        }
+
+        $rest = round($total - array_sum($changes), 3);
+
+        if ($rest > 0) {
+            foreach ($this->receive($product, $outletId, $rest, null, null, $product->cost_price, BatchSource::Adjustment) as $id => $amount) {
+                $changes[$id] = round(($changes[$id] ?? 0) + $amount, 3);
+            }
+        } elseif ($rest < 0) {
+            $rest = -$rest;
+            $uncounted = ProductBatch::query()->where('product_id', $product->id)->where('outlet_id', $outletId)->where('quantity', '>', 0)
+                ->whereNotIn('id', array_keys($deltas))->fefo()->lockForUpdate()->get();
+
+            foreach ($uncounted as $batch) {
+                if ($rest <= 0) {
+                    break;
+                }
+
+                $take = min((float) $batch->quantity, $rest);
+                $batch->quantity = round((float) $batch->quantity - $take, 3);
+                $batch->save();
+                $changes[$batch->id] = round(($changes[$batch->id] ?? 0) - $take, 3);
+                $rest = round($rest - $take, 3);
+            }
+
+            if ($rest > 0) {
+                foreach ($this->allocateOut($product, $outletId, $rest, true)['allocations'] as $id => $amount) {
+                    $changes[$id] = round(($changes[$id] ?? 0) - $amount, 3);
+                }
+            }
+        }
+
+        return array_filter($changes, fn (float $change) => $change != 0.0);
+    }
+
+    /**
      * Kembalikan stok ke batch tertentu (batal penjualan). Batch yang sudah tidak ada diganti batch tanpa nomor.
      *
      * @param  array<int, float>  $allocations  product_batch_id => jumlah

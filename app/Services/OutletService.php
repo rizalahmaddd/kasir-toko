@@ -8,6 +8,8 @@ use App\Models\HeldOrder;
 use App\Models\Outlet;
 use App\Models\OutletSetting;
 use App\Models\ProductOutletPrice;
+use App\Models\Scopes\OutletAccessScope;
+use App\Models\StockCount;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Support\CurrentTenant;
@@ -239,6 +241,12 @@ class OutletService
 
         if (CashShift::query()->withoutGlobalScopes()->where('outlet_id', $outlet->id)->whereNull('closed_at')->exists()) {
             throw ValidationException::withMessages(['outlet' => 'Masih ada shift kasir yang terbuka di outlet ini. Tutup shift itu dulu.']);
+        }
+
+        $openCount = StockCount::query()->withoutGlobalScope(OutletAccessScope::class)->open()->where('outlet_id', $outlet->id)->value('number');
+
+        if ($openCount !== null) {
+            throw ValidationException::withMessages(['outlet' => "Masih ada stok opname {$openCount} yang berjalan di outlet ini. Selesaikan atau batalkan opname itu dulu."]);
         }
 
         $outlet->update(['is_active' => false]);

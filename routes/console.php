@@ -44,3 +44,6 @@ Schedule::command('stock:verify-batches')->dailyAt('03:30')->name('verify-batch-
 
 // Resep: hapus foto yang melewati masa simpan pilihan toko (data resepnya tetap).
 Schedule::command('pharmacy:prune-prescription-photos')->dailyAt('04:00')->name('prune-prescription-photos');
+
+// Stok opname: ingatkan dokumen yang dibiarkan terbuka, karena hitungan basi dan bisa menahan stok masuk/keluar.
+Schedule::command('stock:remind-open-counts')->dailyAt('08:30')->name('remind-open-stock-counts');

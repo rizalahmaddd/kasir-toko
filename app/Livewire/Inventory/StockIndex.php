@@ -2,6 +2,7 @@
 
 namespace App\Livewire\Inventory;
 
+use App\Enums\StockCountScope;
 use App\Enums\StockMovementType;
 use App\Livewire\Concerns\WithDataTable;
 use App\Livewire\Concerns\WithRealtimeRefresh;
@@ -10,10 +11,13 @@ use App\Models\Product;
 use App\Models\ProductBatch;
 use App\Models\ProductStock;
 use App\Models\ProductUnit;
+use App\Models\StockCount;
+use App\Models\StockCountItem;
 use App\Models\StockMovement;
 use App\Services\Pos\PosException;
 use App\Services\Pos\StockService;
 use App\Support\CurrentOutlet;
+use App\Support\Features;
 use App\Support\NumberFormatter;
 use App\Support\NumberFormatter as Num;
 use App\Support\TenantRule;
@@ -264,6 +268,47 @@ class StockIndex extends Component
     }
 
     /**
+     * Opname yang sedang berjalan di outlet ini.
+     *
+     * @return Collection<int, StockCount>
+     */
+    #[Computed]
+    public function openCounts(): Collection
+    {
+        if (! Features::enabled('inventory.opname')) {
+            return new Collection;
+        }
+
+        return StockCount::query()->open()->where('outlet_id', app(CurrentOutlet::class)->idOrPrimary())->oldest('id')->get();
+    }
+
+    /**
+     * Dokumen opname berjalan yang memuat tiap produk di halaman ini.
+     *
+     * @param  iterable<Product>  $products
+     * @return array<int, StockCount> product_id => dokumen
+     */
+    public function countingDocuments(iterable $products): array
+    {
+        $open = $this->openCounts;
+
+        if ($open->isEmpty()) {
+            return [];
+        }
+
+        $ids = collect($products)->pluck('id');
+        $all = $open->firstWhere('scope', StockCountScope::All);
+
+        if ($all) {
+            return $ids->mapWithKeys(fn (int $id) => [$id => $all])->all();
+        }
+
+        return StockCountItem::query()->whereIn('stock_count_id', $open->pluck('id'))->whereIn('product_id', $ids)->get(['stock_count_id', 'product_id'])
+            ->mapWithKeys(fn (StockCountItem $item) => [$item->product_id => $open->firstWhere('id', $item->stock_count_id)])
+            ->all();
+    }
+
+    /**
      * @return array{tracked: int, low: int, out: int, value: int}
      */
     #[Computed]
@@ -364,6 +409,6 @@ class StockIndex extends Component
      */
     protected function realtimeOutletEvents(): array
     {
-        return ['sale.recorded'];
+        return ['sale.recorded', 'stock-count.updated'];
     }
 }

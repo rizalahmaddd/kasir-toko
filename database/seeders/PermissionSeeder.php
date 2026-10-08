@@ -57,6 +57,14 @@ class PermissionSeeder extends Seeder
                 'label' => 'Transfer Stok Antar Outlet',
                 'description' => 'Memindahkan stok dari satu outlet ke outlet lain dan membatalkan transfer.',
             ],
+            'inventory.opname.count' => [
+                'label' => 'Hitung Stok Opname',
+                'description' => 'Membuka opname yang sedang berjalan dan mengisi hasil hitung.',
+            ],
+            'inventory.opname.manage' => [
+                'label' => 'Kelola Stok Opname',
+                'description' => 'Memulai, memeriksa, menyelesaikan, dan membatalkan opname; melihat stok sistem walau disembunyikan dari penghitung.',
+            ],
         ],
         'Outlet' => [
             'outlets.view' => [
@@ -99,6 +107,10 @@ class PermissionSeeder extends Seeder
                 'label' => 'Laporan Penjualan',
                 'description' => 'Melihat omzet, laba kotor, produk terlaris, dan rekap metode pembayaran.',
             ],
+            'reports.stock.view' => [
+                'label' => 'Laporan Selisih Stok',
+                'description' => 'Melihat selisih stok hasil opname per periode, outlet, kategori, dan alasan, beserta nilainya.',
+            ],
             'reports.activity.view' => [
                 'label' => 'Log Aktivitas (Audit Trail)',
                 'description' => 'Melihat seluruh jejak audit aktivitas pengguna sistem.',
@@ -138,8 +150,9 @@ class PermissionSeeder extends Seeder
         'admin' => [
             'pos.sell', 'pos.discount', 'pos.void', 'sales.view', 'shifts.manage', 'receivables.manage',
             'master-data.view', 'master-data.manage', 'inventory.manage', 'inventory.transfer',
+            'inventory.opname.count', 'inventory.opname.manage',
             'outlets.view', 'reports.all-outlets',
-            'reports.sales.view', 'reports.activity.view',
+            'reports.sales.view', 'reports.stock.view', 'reports.activity.view',
             'settings.company.manage', 'settings.pos.manage',
             'users.manage',
             'pharmacy.prescription.view', 'pharmacy.prescription.manage',
@@ -152,7 +165,7 @@ class PermissionSeeder extends Seeder
             'kitchen.view', 'orders.manage',
         ],
         'staff' => [
-            'master-data.view', 'inventory.manage', 'inventory.transfer',
+            'master-data.view', 'inventory.manage', 'inventory.transfer', 'inventory.opname.count',
         ],
     ];
 

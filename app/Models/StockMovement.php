@@ -27,6 +27,7 @@ class StockMovement extends Model
         'reference_type',
         'reference_id',
         'note',
+        'occurred_at',
     ];
 
     /**
@@ -71,6 +72,7 @@ class StockMovement extends Model
             'stock_before' => 'decimal:3',
             'stock_after' => 'decimal:3',
             'unit_cost' => 'integer',
+            'occurred_at' => 'datetime',
         ];
     }
 }

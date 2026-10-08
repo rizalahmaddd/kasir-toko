@@ -16,6 +16,16 @@
         </div>
     @endif
 
+    @foreach ($this->openCounts as $openCount)
+        <div class="rounded-xl border border-sky-500/30 bg-sky-500/5 p-3.5 text-xs text-sky-300 flex flex-wrap items-center gap-2" wire:key="open-count-{{ $openCount->id }}">
+            <i data-lucide="clipboard-check" class="w-4 h-4 shrink-0"></i>
+            <span>Opname <strong class="font-mono">{{ $openCount->number }}</strong> sedang berjalan ({{ $openCount->scope->label() }}).{{ $openCount->hold_adjustments ? ' Stok masuk/keluar untuk barangnya ditahan sampai selesai.' : '' }}</span>
+            @can('inventory.opname.count')
+                <x-feature-link :href="route('inventory.opname.show', $openCount)" wire:navigate class="font-semibold text-emerald-400 hover:text-emerald-300 min-h-[44px] sm:min-h-0 inline-flex items-center">Buka opname</x-feature-link>
+            @endcan
+        </div>
+    @endforeach
+
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-4">
         <x-dashboard.stat title="Produk dilacak" :value="Num::quantity($summary['tracked'])" icon="package" />
         <x-dashboard.stat title="Stok menipis" :value="Num::quantity($summary['low'])" icon="triangle-alert" :tone="$summary['low'] > 0 ? 'amber' : 'slate'" />
@@ -69,12 +79,16 @@
                     </tr>
                 </x-slot:header>
                 <tbody class="divide-y divide-slate-800/60">
+                    @php $counting = $this->countingDocuments($products->items()); @endphp
                     @foreach ($products as $product)
                         @php $stock = $product->outletStock(); @endphp
                         <x-table.tr wire:key="stock-{{ $product->id }}">
                             <x-table.td>
                                 <div class="font-semibold text-slate-100">{{ $product->name }}</div>
                                 <div class="text-[11px] text-slate-400 font-mono">{{ $product->sku }}{{ $product->category ? ' · '.$product->category->name : '' }}</div>
+                                @if (isset($counting[$product->id]))
+                                    <x-badge color="sky" class="mt-1">Sedang dihitung · {{ $counting[$product->id]->number }}</x-badge>
+                                @endif
                             </x-table.td>
                             <x-table.td align="right" class="tabular-nums">
                                 @if ($stock <= 0)
@@ -194,6 +208,8 @@
                             <x-table.td class="text-slate-400">
                                 @if ($movement->reference_type === (new \App\Models\Sale)->getMorphClass() && $movement->reference_id)
                                     <x-feature-link :href="route('sales.show', $movement->reference_id)" wire:navigate class="font-mono text-emerald-400 hover:underline">{{ $movement->note }}</x-feature-link>
+                                @elseif ($movement->reference_type === (new \App\Models\StockCount)->getMorphClass() && $movement->reference_id && auth()->user()->can('inventory.opname.count'))
+                                    <x-feature-link :href="route('inventory.opname.show', $movement->reference_id)" wire:navigate class="font-mono text-emerald-400 hover:underline">{{ $movement->note }}</x-feature-link>
                                 @else
                                     <span>{{ $movement->note ?: '-' }}</span>
                                 @endif

@@ -1,8 +1,11 @@
 <?php
 
 use App\Models\Outlet;
+use App\Models\Product;
+use App\Models\ProductStock;
 use App\Models\Tenant;
 use App\Models\User;
+use App\Services\Pos\PosException;
 use App\Services\TenantProvisioner;
 use App\Support\CurrentOutlet;
 use App\Support\CurrentTenant;
@@ -186,4 +189,29 @@ function provisionedShop(string $name = 'Toko Pelanggan'): Tenant
     app(CurrentTenant::class)->set($previous);
 
     return $tenant;
+}
+
+/**
+ * Set stok produk di satu outlet langsung, lalu samakan products.stock dengan totalnya.
+ */
+function setOutletStock(Product $product, int $outletId, float $stock): void
+{
+    ProductStock::query()->updateOrCreate(['product_id' => $product->id, 'outlet_id' => $outletId], ['stock' => $stock]);
+    $product->forceFill(['stock' => ProductStock::query()->where('product_id', $product->id)->sum('stock')])->saveQuietly();
+}
+
+function outletStockQty(Product $product, int $outletId): float
+{
+    return (float) ProductStock::query()->where('product_id', $product->id)->where('outlet_id', $outletId)->value('stock');
+}
+
+function posRejection(callable $callback): PosException
+{
+    try {
+        $callback();
+    } catch (PosException $exception) {
+        return $exception;
+    }
+
+    throw new RuntimeException('Expected the action to be rejected.');
 }

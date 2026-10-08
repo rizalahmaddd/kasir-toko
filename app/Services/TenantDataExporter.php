@@ -24,6 +24,8 @@ use App\Models\SaleItem;
 use App\Models\SalePayment;
 use App\Models\Scopes\OutletAccessScope;
 use App\Models\Setting;
+use App\Models\StockCount;
+use App\Models\StockCountItem;
 use App\Models\StockMovement;
 use App\Models\StockTransfer;
 use App\Models\User;
@@ -196,6 +198,18 @@ class TenantDataExporter
                 'headers' => ['ID', 'Nomor', 'Dari', 'Ke', 'Status', 'Waktu', 'Catatan', 'Jumlah Produk'],
                 'count' => fn () => StockTransfer::query()->count(),
                 'rows' => fn () => StockTransfer::query()->with(['fromOutlet', 'toOutlet'])->withCount('items')->orderBy('id')->lazy()->map(fn (StockTransfer $t) => [$t->id, $t->number, $t->fromOutlet?->name, $t->toOutlet?->name, $t->status, $t->transferred_at, $t->note, $t->items_count]),
+            ],
+            'stok_opname' => [
+                'label' => 'Stok opname',
+                'headers' => ['ID', 'Nomor', 'Outlet', 'Status', 'Lingkup', 'Mulai', 'Selesai', 'Catatan', 'Barang Berubah', 'Nilai Kurang', 'Nilai Lebih'],
+                'count' => fn () => StockCount::query()->count(),
+                'rows' => fn () => StockCount::query()->with('outlet')->orderBy('id')->lazy()->map(fn (StockCount $c) => [$c->id, $c->number, $c->outlet?->name, $c->status->label(), $c->scope->label(), $c->started_at, $c->posted_at, $c->note, $c->summary['changed'] ?? null, $c->summary['shortage_value'] ?? null, $c->summary['surplus_value'] ?? null]),
+            ],
+            'stok_opname_barang' => [
+                'label' => 'Stok opname per barang',
+                'headers' => ['Opname ID', 'Produk ID', 'Produk', 'Stok Saat Dimulai', 'Stok Sistem Acuan', 'Hasil Hitung', 'Selisih', 'HPP', 'Alasan'],
+                'count' => fn () => StockCountItem::query()->count(),
+                'rows' => fn () => StockCountItem::query()->with('product')->orderBy('id')->lazy()->map(fn (StockCountItem $i) => [$i->stock_count_id, $i->product_id, $i->product?->name, $i->expected_qty, $i->reference_system_qty, $i->counted_qty, $i->variance_qty, $i->unit_cost, $i->reason?->label()]),
             ],
             'satuan_produk' => [
                 'label' => 'Satuan jual produk',
