@@ -131,6 +131,8 @@ class Outlets extends Component
 
     public string $copySourceId = '';
 
+    public bool $copyBusiness = false;
+
     public function mount(): void
     {
         abort_unless(auth()->user()->can('outlets.view'), 403);
@@ -717,6 +719,7 @@ class Outlets extends Component
 
         $this->copyingToId = $id;
         $this->copySourceId = '';
+        $this->copyBusiness = false;
         $this->resetValidation();
         $this->dispatch('open-modal', 'outlet-copy');
     }
@@ -730,7 +733,8 @@ class Outlets extends Component
         $target = Outlet::query()->findOrFail($this->copyingToId);
         $source = Outlet::query()->findOrFail((int) $this->copySourceId);
 
-        $service->copyConfiguration($source, $target);
+        $service->copyConfiguration($source, $target, $this->copyBusiness);
+        $this->forgetComputed();
         $this->dispatch('close-modal', 'outlet-copy');
         $this->dispatch('notify', message: "Pengaturan dan harga {$source->name} disalin ke {$target->name}.");
     }

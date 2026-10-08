@@ -231,15 +231,19 @@ class OutletController extends Controller
      * Salin pengaturan dan harga dari outlet lain.
      *
      * Menggantikan pajak, metode bayar, struk, QRIS, dan harga khusus outlet ini dengan milik outlet sumber.
+     * `include_business: true` ikut menyamakan jenis usaha, fitur khusus, dan fitur kasir yang dimatikan.
      */
     public function copy(Request $request, Outlet $outlet, OutletService $service): OutletResource
     {
         $this->authorizeManage($request);
-        $data = $request->validate(['source_outlet_id' => ['required', 'integer', Rule::exists('outlets', 'id')->where('tenant_id', $outlet->tenant_id), Rule::notIn([$outlet->id])]]);
+        $data = $request->validate([
+            'source_outlet_id' => ['required', 'integer', Rule::exists('outlets', 'id')->where('tenant_id', $outlet->tenant_id), Rule::notIn([$outlet->id])],
+            'include_business' => ['sometimes', 'boolean'],
+        ]);
 
-        $service->copyConfiguration(Outlet::query()->findOrFail($data['source_outlet_id']), $outlet);
+        $service->copyConfiguration(Outlet::query()->findOrFail($data['source_outlet_id']), $outlet, (bool) ($data['include_business'] ?? false));
 
-        return new OutletResource($outlet);
+        return new OutletResource($outlet->fresh());
     }
 
     /**

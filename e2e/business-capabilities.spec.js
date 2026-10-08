@@ -120,11 +120,14 @@ test.describe('Kapabilitas usaha', () => {
 
         await page.goto('/pengaturan/outlet');
         await page.waitForLoadState('networkidle');
-        await page.getByRole('button', { name: 'Tambah Outlet' }).click();
-        await page.fill('#outlet-name', 'Cabang E2E');
-        await page.fill('#outlet-code', 'CBE');
-        await page.getByRole('button', { name: 'Simpan Outlet' }).click();
-        await expect(page.getByText('Cabang E2E').first()).toBeVisible({ timeout: 10000 });
+        await page.getByRole('button', { name: 'Tambah Outlet' }).first().click();
+        await page.fill('#wizard-outlet-name', 'Cabang E2E');
+        await page.fill('#wizard-outlet-code', 'CBE');
+        await page.getByRole('button', { name: 'Lanjut: Pengaturan' }).click();
+        await page.getByRole('button', { name: 'Lanjut: Akses Kasir' }).click();
+        await page.getByRole('button', { name: 'Lanjut: Ringkasan' }).click();
+        await page.getByRole('button', { name: 'Simpan & Buka Outlet' }).click();
+        await expect(page.getByText('Outlet ditambahkan.')).toBeVisible({ timeout: 30000 });
 
         await page.goto('/stok/transfer');
         await page.waitForLoadState('networkidle');

@@ -49,6 +49,37 @@ class Category extends Model
         $this->outlets()->sync(collect($outletIds)->unique()->mapWithKeys(fn (int $id) => [$id => ['tenant_id' => $this->tenant_id]])->all());
     }
 
+    /**
+     * Versi restrictToOutlets() untuk pengguna yang hanya memegang sebagian outlet ($manageableIds;
+     * null = semua). Ketersediaan di outlet lain dipertahankan apa adanya, jadi kategori "semua outlet"
+     * tidak bisa hilang dari outlet yang tidak dipegang pengguna ini.
+     *
+     * @param  list<int>  $outletIds
+     * @param  list<int>|null  $manageableIds
+     */
+    public function restrictToOutletsWithin(array $outletIds, ?array $manageableIds): void
+    {
+        if ($manageableIds === null) {
+            $this->restrictToOutlets($outletIds);
+
+            return;
+        }
+
+        $current = $this->outlets()->pluck('outlets.id')->map(fn ($id) => (int) $id)->all();
+
+        if ($current === [] && $outletIds === []) {
+            return;
+        }
+
+        $allIds = Outlet::query()->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $result = array_values(array_unique([
+            ...array_diff($current === [] ? $allIds : $current, $manageableIds),
+            ...array_intersect($outletIds, $manageableIds),
+        ]));
+
+        $this->restrictToOutlets(array_diff($allIds, $result) === [] ? [] : $result);
+    }
+
     public function isAvailableAt(int $outletId): bool
     {
         $outletIds = $this->outlets()->pluck('outlets.id');

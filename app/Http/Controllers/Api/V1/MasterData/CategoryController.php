@@ -6,6 +6,7 @@ use App\Http\Controllers\Api\V1\Controller;
 use App\Http\Requests\Api\V1\MasterData\CategoryRequest;
 use App\Http\Resources\V1\MasterData\CategoryResource;
 use App\Models\Category;
+use App\Support\CurrentOutlet;
 use App\Support\OpenApi\Attributes\ApiQuery;
 use App\Support\OpenApi\Attributes\ApiResponse;
 use App\Support\OpenApi\Attributes\ApiTag;
@@ -58,7 +59,7 @@ class CategoryController extends Controller
     public function store(CategoryRequest $request): CategoryResource
     {
         $category = Category::create($request->safe()->except('outlet_ids'));
-        $category->restrictToOutlets(array_map('intval', $request->validated('outlet_ids', [])));
+        $category->restrictToOutletsWithin(array_map('intval', $request->validated('outlet_ids', [])), app(CurrentOutlet::class)->restrictedTo());
 
         return new CategoryResource($category->load('outlets'));
     }
@@ -71,7 +72,7 @@ class CategoryController extends Controller
         $category->update($request->safe()->except('outlet_ids'));
 
         if ($request->has('outlet_ids')) {
-            $category->restrictToOutlets(array_map('intval', $request->validated('outlet_ids')));
+            $category->restrictToOutletsWithin(array_map('intval', $request->validated('outlet_ids')), app(CurrentOutlet::class)->restrictedTo());
         }
 
         return new CategoryResource($category->load('outlets'));

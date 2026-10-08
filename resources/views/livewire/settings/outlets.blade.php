@@ -827,6 +827,7 @@
                 </x-select>
                 <x-input-error :messages="$errors->get('copySourceId')" class="mt-1.5" />
             </div>
+            <x-checkbox-card wire:model="copyBusiness" label="Ikut salin jenis usaha & fitur khusus" description="Fitur khusus outlet ini diganti dengan milik outlet sumber, mis. resep atau tipe pesanan. Kategori dan data produk tidak berubah." />
             <div class="bg-amber-950/20 border border-amber-900/30 rounded-xl p-3 text-xs text-amber-300/90 flex items-center gap-2">
                 <i data-lucide="alert-triangle" class="w-4 h-4 shrink-0 text-amber-400"></i>
                 <span>Penimpaan yang sudah ada di outlet ini akan diganti. Stok dan transaksi tidak berubah.</span>

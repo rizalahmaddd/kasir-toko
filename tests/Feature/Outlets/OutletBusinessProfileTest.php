@@ -8,6 +8,7 @@ use App\Models\Outlet;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\Setting;
+use App\Models\User;
 use App\Services\BusinessCapabilities;
 use App\Services\OutletService;
 use App\Services\StorePresetApplier;
@@ -18,6 +19,7 @@ use App\Support\OutletSettings;
 use App\Support\ProductAttributes;
 use App\Support\StorePresets;
 use App\Support\StorePresets\AttributeField;
+use Laravel\Sanctum\Sanctum;
 use Livewire\Livewire;
 use Spatie\Permission\Models\Role;
 
@@ -380,4 +382,66 @@ test('the outlet features modal switches one outlet to pharmacy and warns before
 
     expect(Features::enabled('business.product-attributes'))->toBeFalse()
         ->and(Product::query()->whereNotNull('custom_attributes')->count())->toBe(1);
+});
+
+test('copying from another outlet can also copy its business type and features', function () {
+    $pharmacy = makeOutlet(['store_type' => StoreType::Pharmacy]);
+    $this->capabilities->syncOutlet($pharmacy, ['business.prescription']);
+    OutletFeatures::setDisabled($pharmacy, ['pos.receivables']);
+    $branch = makeOutlet();
+    $this->capabilities->syncOutlet($branch, ['business.order-type']);
+
+    app(OutletService::class)->copyConfiguration($pharmacy, $branch);
+    expect(Features::enabledAt('business.order-type', $branch->id))->toBeTrue();
+
+    Livewire::test(Outlets::class)
+        ->call('openCopy', $branch->id)
+        ->set('copySourceId', (string) $pharmacy->id)
+        ->set('copyBusiness', true)
+        ->call('copyConfiguration');
+
+    expect($branch->fresh()->store_type)->toBe(StoreType::Pharmacy)
+        ->and(Features::enabledAt('business.prescription', $branch->id))->toBeTrue()
+        ->and(Features::enabledAt('business.order-type', $branch->id))->toBeFalse()
+        ->and(Features::enabledAt('pos.receivables', $branch->id))->toBeFalse();
+});
+
+test('a user who holds only some outlets cannot change category availability at the others', function () {
+    $dago = makeOutlet(['name' => 'Dago']);
+    $pharmacy = makeOutlet(['name' => 'Apotek']);
+
+    $shared = Category::factory()->create();
+    $shared->restrictToOutletsWithin([$dago->id], [$dago->id]);
+    expect($shared->outlets()->count())->toBe(0);
+
+    $medicine = Category::factory()->create();
+    $medicine->restrictToOutlets([$pharmacy->id]);
+    $medicine->restrictToOutletsWithin([$dago->id], [$dago->id]);
+    expect($medicine->isAvailableAt($pharmacy->id))->toBeTrue()
+        ->and($medicine->isAvailableAt($dago->id))->toBeTrue()
+        ->and($medicine->isAvailableAt(primaryOutlet()->id))->toBeFalse();
+
+    $medicine->restrictToOutletsWithin([], [$dago->id]);
+    expect($medicine->isAvailableAt($pharmacy->id))->toBeTrue()
+        ->and($medicine->isAvailableAt($dago->id))->toBeFalse();
+
+    $drinks = Category::factory()->create();
+    $drinks->restrictToOutletsWithin([], [$dago->id]);
+    expect($drinks->outlets()->count())->toBe(0);
+});
+
+test('the category API keeps the outlets a limited user does not hold', function () {
+    $dago = makeOutlet(['name' => 'Dago']);
+    $pharmacy = makeOutlet(['name' => 'Apotek']);
+    $medicine = Category::factory()->create(['name' => 'Obat']);
+    $medicine->restrictToOutlets([$pharmacy->id]);
+
+    $clerk = User::factory()->limitedToOutlets()->create();
+    $clerk->assignRole(seededRole('admin'));
+    $clerk->outlets()->attach($dago->id, ['tenant_id' => $this->tenant->id]);
+    Sanctum::actingAs($clerk);
+
+    $this->putJson("/api/v1/master-data/categories/{$medicine->id}", ['name' => 'Obat', 'outlet_ids' => [$dago->id, primaryOutlet()->id]])
+        ->assertOk()
+        ->assertJsonPath('data.outlet_ids', fn (array $ids) => collect($ids)->sort()->values()->all() === collect([$dago->id, $pharmacy->id])->sort()->values()->all());
 });

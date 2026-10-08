@@ -348,14 +348,21 @@ class OutletService
     /**
      * Ganti seluruh penimpaan pajak/metode bayar/struk dan harga khusus $target dengan milik $source.
      * Hasilnya salinan, bukan tautan: perubahan di $source sesudahnya tidak ikut mengubah $target.
+     * $includeBusiness ikut menyamakan jenis usaha, fitur khusus, dan fitur kasir yang dimatikan.
      */
-    public function copyConfiguration(Outlet $source, Outlet $target): void
+    public function copyConfiguration(Outlet $source, Outlet $target, bool $includeBusiness = false): void
     {
         if ($source->is($target)) {
             return;
         }
 
-        DB::transaction(function () use ($source, $target) {
+        DB::transaction(function () use ($source, $target, $includeBusiness) {
+            if ($includeBusiness) {
+                app(BusinessCapabilities::class)->syncOutlet($target, OutletFeatures::capabilities($source->id));
+                OutletFeatures::setDisabled($target, $source->disabled_features ?? []);
+                $target->forceFill(['store_type' => $source->store_type])->save();
+            }
+
             OutletSetting::query()->where('outlet_id', $target->id)->delete();
             OutletSetting::query()->where('outlet_id', $source->id)->get()->each(fn (OutletSetting $setting) => OutletSetting::query()->create([
                 'outlet_id' => $target->id,

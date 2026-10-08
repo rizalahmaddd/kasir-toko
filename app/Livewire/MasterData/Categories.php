@@ -7,6 +7,7 @@ use App\Models\Category;
 use App\Models\Outlet;
 use App\Support\CurrentOutlet;
 use App\Support\TenantRule;
+use Illuminate\Database\Eloquent\Collection;
 use Livewire\Attributes\Layout;
 use Livewire\Attributes\Title;
 use Livewire\Component;
@@ -46,7 +47,7 @@ class Categories extends Component
             $category = Category::create($validated);
         }
 
-        $category->restrictToOutlets($outletIds);
+        $category->restrictToOutletsWithin($outletIds, app(CurrentOutlet::class)->restrictedTo());
 
         $this->closeModal();
         $this->notify($isEditing ? 'Kategori diperbarui.' : 'Kategori ditambahkan.');
@@ -68,8 +69,18 @@ class Categories extends Component
 
         return view('livewire.master-data.categories', [
             'categories' => $query->orderBy('name')->paginate($this->perPage),
-            'outletOptions' => app(CurrentOutlet::class)->isMultiOutlet() ? Outlet::query()->byPriority()->get(['id', 'name']) : collect(),
+            'outletOptions' => app(CurrentOutlet::class)->isMultiOutlet() ? $this->manageableOutlets() : collect(),
         ]);
+    }
+
+    /**
+     * @return Collection<int, Outlet>
+     */
+    private function manageableOutlets(): Collection
+    {
+        $restricted = app(CurrentOutlet::class)->restrictedTo();
+
+        return Outlet::query()->when($restricted !== null, fn ($query) => $query->whereIn('id', $restricted))->byPriority()->get(['id', 'name']);
     }
 
     protected function modelClass(): string
