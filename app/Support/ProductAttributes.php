@@ -6,12 +6,15 @@ use App\Enums\StoreType;
 use App\Support\StorePresets\AttributeField;
 
 /**
- * Skema atribut produk toko aktif, mengikuti jenis tokonya. Kosong selama kapabilitas Atribut Produk
- * Khusus mati; nilai yang sudah tersimpan tetap ada di products.custom_attributes.
+ * Skema atribut produk toko aktif, gabungan jenis usaha toko dan semua outletnya (katalog dipakai
+ * bersama). Kosong selama kapabilitas Atribut Produk Khusus mati; nilai yang sudah tersimpan tetap
+ * ada di products.custom_attributes.
  */
 class ProductAttributes
 {
     /**
+     * Kunci yang sama di dua jenis usaha memakai definisi jenis toko, lalu urutan prioritas outlet.
+     *
      * @return list<AttributeField>
      */
     public static function fields(): array
@@ -20,9 +23,31 @@ class ProductAttributes
             return [];
         }
 
-        $type = app(CurrentTenant::class)->get()?->store_type;
+        return collect(self::storeTypes())
+            ->flatMap(fn (StoreType $type) => StorePresets::productAttributes($type))
+            ->unique(fn (AttributeField $field) => $field->key)
+            ->values()
+            ->all();
+    }
 
-        return $type instanceof StoreType ? StorePresets::productAttributes($type) : [];
+    /**
+     * @return list<string>
+     */
+    public static function suggestedUnits(): array
+    {
+        return collect(self::storeTypes())
+            ->flatMap(fn (StoreType $type) => StorePresets::suggestedUnits($type))
+            ->unique()
+            ->values()
+            ->all();
+    }
+
+    /**
+     * @return list<StoreType>
+     */
+    private static function storeTypes(): array
+    {
+        return app(CurrentTenant::class)->get()?->storeTypes() ?? [];
     }
 
     /**

@@ -2,6 +2,7 @@
 
 namespace App\Console\Commands;
 
+use App\Models\Outlet;
 use App\Models\ProductBatch;
 use App\Models\Tenant;
 use App\Models\User;
@@ -33,7 +34,8 @@ class NotifyExpiringStock extends Command
                 }
 
                 $days = PosSettings::expiryWarningDays();
-                $live = fn () => ProductBatch::query()->where('quantity', '>', 0)->whereNotNull('expires_at')->whereHas('product', fn ($query) => $query->where('track_batch', true));
+                $outletIds = Outlet::query()->pluck('id')->filter(fn (int $id) => Features::enabledAt('business.batch-expiry', $id))->values();
+                $live = fn () => ProductBatch::query()->whereIn('outlet_id', $outletIds)->where('quantity', '>', 0)->whereNotNull('expires_at')->whereHas('product', fn ($query) => $query->where('track_batch', true));
                 $expired = $live()->whereDate('expires_at', '<', today())->count();
                 $soon = $live()->whereDate('expires_at', '>=', today())->whereDate('expires_at', '<=', today()->addDays($days))->count();
 

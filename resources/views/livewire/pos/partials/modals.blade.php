@@ -235,7 +235,10 @@
                                 <span class="block text-sm font-semibold text-slate-100 truncate" x-text="customer.name"></span>
                                 <span class="block text-[11px] text-slate-400 truncate" x-text="[customer.phone, customer.code].filter(Boolean).join(' · ')"></span>
                             </span>
-                            <span x-show="customer.due > 0" class="text-[11px] font-semibold text-amber-400 tabular-nums shrink-0" x-text="`Kasbon ${rupiah(customer.due)}`"></span>
+                            <div class="text-right shrink-0">
+                                <span x-show="customer.due > 0" class="block text-[11px] font-semibold text-amber-400 tabular-nums" x-text="`Kasbon ${rupiah(customer.due)}`"></span>
+                                <span x-show="customer.credit_limit !== null" class="block text-[10px] tabular-nums" :class="(customer.due || 0) >= customer.credit_limit ? 'text-rose-400 font-bold' : 'text-slate-400'" x-text="`Sisa limit ${rupiah(Math.max(0, customer.credit_limit - (customer.due || 0)))}`"></span>
+                            </div>
                         </button>
                     </template>
                     <p x-show="!customerLoading && customerQuery && !customerResults.length" class="px-3 py-4 text-xs text-slate-400">Tidak ada pelanggan yang cocok.</p>
@@ -371,12 +374,11 @@
                 </p>
             </div>
             <div class="pt-2 flex flex-col sm:flex-row items-center justify-center gap-3">
-                <a href="{{ route('settings.subscription') }}" wire:navigate
-                    class="w-full sm:w-auto inline-flex items-center justify-center gap-2 px-6 py-2.5 rounded-xl bg-gradient-to-r from-amber-500 to-amber-600 hover:from-amber-400 hover:to-amber-500 text-slate-950 font-bold text-sm shadow-md shadow-amber-500/20 transition">
+                <x-primary-button size="sm" :href="route('settings.subscription')" wire:navigate class="!bg-gradient-to-r !from-amber-500 !to-amber-600 hover:!from-amber-400 hover:!to-amber-500 !text-slate-950 font-bold">
                     <i data-lucide="sparkles" class="w-4 h-4"></i>
-                    Upgrade ke Pro Sekarang
-                </a>
-                <x-secondary-button @click="$dispatch('close-modal', 'pos-display')">
+                    <span>Upgrade ke Pro Sekarang</span>
+                </x-primary-button>
+                <x-secondary-button size="sm" @click="$dispatch('close-modal', 'pos-display')">
                     Tutup
                 </x-secondary-button>
             </div>
@@ -451,14 +453,22 @@
                                 <span class="ml-auto text-[10px] font-bold px-1.5 py-0.5 rounded" :class="item.verified ? 'bg-emerald-500/10 text-emerald-400' : 'bg-amber-500/10 text-amber-400'" x-text="item.verified ? 'TERVERIFIKASI' : 'MENUNGGU APOTEKER'"></span>
                             </span>
                             <span class="block text-sm text-slate-200 mt-0.5" x-text="`${item.patient} · dr. ${item.doctor}`"></span>
-                            <span class="block text-[11px] text-slate-400 truncate" x-text="item.items.map((i) => `${i.name} (sisa ${quantity(i.remaining)})`).join(', ')"></span>
+                            <div class="flex flex-wrap gap-1 mt-1.5">
+                                <template x-for="(drug, dIdx) in (item.items || []).slice(0, 4)" :key="dIdx">
+                                    <span class="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-slate-800 text-[10px] text-slate-300 font-medium">
+                                        <span x-text="drug.name"></span>
+                                        <span class="text-emerald-400 font-bold" x-text="`sisa ${quantity(drug.remaining)}`"></span>
+                                    </span>
+                                </template>
+                                <span x-show="(item.items || []).length > 4" class="text-[10px] text-slate-500 self-center" x-text="`+${item.items.length - 4} lainnya`"></span>
+                            </div>
                         </button>
                     </template>
                     <p x-show="!rx.loading && !rx.results.length" class="px-3 py-4 text-xs text-slate-400">Belum ada resep yang bisa ditebus.</p>
                     <p x-show="rx.loading" class="px-3 py-4 text-xs text-slate-400">Mencari…</p>
                 </div>
                 <a x-show="config.prescription?.createUrl" :href="config.prescription?.createUrl" target="_blank" rel="noopener"
-                    class="inline-flex items-center gap-1.5 min-h-[44px] text-xs font-semibold text-emerald-400 hover:underline">
+                    class="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-400 hover:underline py-1.5">
                     <i data-lucide="file-plus-2" class="w-4 h-4"></i> Catat resep baru di tab lain
                 </a>
             </div>

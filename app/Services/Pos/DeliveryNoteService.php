@@ -7,6 +7,7 @@ use App\Models\Outlet;
 use App\Models\Sale;
 use App\Models\User;
 use App\Services\DocumentNumberGenerator;
+use App\Support\Features;
 
 class DeliveryNoteService
 {
@@ -21,6 +22,10 @@ class DeliveryNoteService
     {
         if ($sale->isVoided()) {
             throw new PosException('Transaksi yang dibatalkan tidak bisa dibuatkan surat jalan.');
+        }
+
+        if (! Features::enabledAt('business.delivery-note', $sale->outlet_id)) {
+            throw new PosException('Surat jalan tidak aktif di outlet transaksi ini. Aktifkan di pengaturan fitur outlet.', 'feature_off_at_outlet');
         }
 
         return DeliveryNote::query()->create([

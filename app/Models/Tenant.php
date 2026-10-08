@@ -284,6 +284,28 @@ class Tenant extends Model
             ->all();
     }
 
+    /**
+     * Jenis usaha toko lalu jenis tiap outlet, tanpa duplikat. Atribut produk dan saran satuan
+     * mengikuti gabungan ini karena katalog dipakai bersama semua outlet.
+     *
+     * @return list<StoreType>
+     */
+    public function storeTypes(): array
+    {
+        $outletTypes = Outlet::query()->withoutGlobalScope(TenantScope::class)
+            ->where('tenant_id', $this->id)
+            ->whereNotNull('store_type')
+            ->byPriority()
+            ->pluck('store_type')
+            ->all();
+
+        return collect([$this->store_type, ...$outletTypes])
+            ->filter()
+            ->unique(fn (StoreType $type) => $type->value)
+            ->values()
+            ->all();
+    }
+
     protected function casts(): array
     {
         return [

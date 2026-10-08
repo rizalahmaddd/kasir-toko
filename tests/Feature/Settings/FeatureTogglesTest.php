@@ -281,7 +281,7 @@ test('every app route belongs to a feature unless it is deliberately always open
     $alwaysOpen = [
         'dashboard', 'profile', 'settings.features', 'settings.subscription*', 'platform.*', 'subscription.inactive', 'onboarding', 'branding.logo',
         'login', 'register', 'password.*', 'verification.*', 'auth.*', 'legal.*', 'webhooks.*',
-        '*livewire.*', 'boost.*', 'storage.*',
+        '*livewire.*', 'boost.*', 'storage.*', 'app.download*', 'app-releases.*',
         // API routes name their feature through the `feature:` middleware instead (tests/Feature/Api/ApiDocumentationTest.php).
         'api.*', 'sanctum.*', 'scalar*',
     ];

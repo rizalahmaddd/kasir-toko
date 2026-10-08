@@ -28,6 +28,24 @@ class OutletSettings
         'pos.receipt_footer',
         'pos.auto_print',
         'pos.qris_payload',
+        'pos.allow_credit',
+        'pos.allow_negative_stock',
+        'pos.quick_cash',
+        'pos.prescription_mode',
+        'pos.allow_controlled_drugs',
+        'pos.block_expired_sale',
+        'pos.near_expiry_discount_percent',
+        'pos.near_expiry_discount_days',
+    ];
+
+    /**
+     * Kunci per bagian form; bagian dianggap mengikuti toko bila tidak satu pun kuncinya ditimpa.
+     *
+     * @var array<string, list<string>>
+     */
+    private const SECTION_KEYS = [
+        'rules' => ['pos.allow_credit', 'pos.allow_negative_stock', 'pos.quick_cash'],
+        'pharmacy' => ['pos.prescription_mode', 'pos.allow_controlled_drugs', 'pos.block_expired_sale', 'pos.near_expiry_discount_percent', 'pos.near_expiry_discount_days'],
     ];
 
     /**
@@ -96,7 +114,7 @@ class OutletSettings
      * Pengaturan outlet per bagian untuk form: tiap bagian punya `inherit` (true bila outlet mengikuti
      * nilai toko) dan nilai yang berlaku (penimpaan outlet, atau nilai toko bila mengikuti).
      *
-     * @return array{tax: array{inherit: bool, enabled: bool, rate: string, label: string}, payments: array{inherit: bool, methods: list<string>}, receipt: array{inherit: bool, width: string, header: string, footer: string, auto_print: bool}, qris: array{inherit: bool, payload: string}}
+     * @return array{tax: array{inherit: bool, enabled: bool, rate: string, label: string}, service: array{inherit: bool, rate: string, dine_in_only: bool}, payments: array{inherit: bool, methods: list<string>}, receipt: array{inherit: bool, width: string, header: string, footer: string, auto_print: bool}, qris: array{inherit: bool, payload: string}, rules: array{inherit: bool, allow_credit: bool, allow_negative_stock: bool, quick_cash: list<int>}, pharmacy: array{inherit: bool, prescription_mode: string, allow_controlled_drugs: bool, block_expired_sale: bool, near_expiry_discount_percent: string, near_expiry_discount_days: string}}
      */
     public static function sections(int $outletId): array
     {
@@ -130,6 +148,20 @@ class OutletSettings
             'qris' => [
                 'inherit' => ! isset($own['pos.qris_payload']),
                 'payload' => $own['pos.qris_payload'] ?? '',
+            ],
+            'rules' => [
+                'inherit' => self::inherits($own, 'rules'),
+                'allow_credit' => $value('pos.allow_credit') === '1',
+                'allow_negative_stock' => $value('pos.allow_negative_stock') === '1',
+                'quick_cash' => PosSettings::parseQuickCash($value('pos.quick_cash')),
+            ],
+            'pharmacy' => [
+                'inherit' => self::inherits($own, 'pharmacy'),
+                'prescription_mode' => $value('pos.prescription_mode') === 'warn' ? 'warn' : 'strict',
+                'allow_controlled_drugs' => $value('pos.allow_controlled_drugs') === '1',
+                'block_expired_sale' => $value('pos.block_expired_sale') === '1',
+                'near_expiry_discount_percent' => $value('pos.near_expiry_discount_percent'),
+                'near_expiry_discount_days' => $value('pos.near_expiry_discount_days'),
             ],
         ];
     }
@@ -181,6 +213,36 @@ class OutletSettings
             $qris = $sections['qris'];
             self::put($outletId, 'pos.qris_payload', ($qris['inherit'] ?? false) ? null : trim((string) ($qris['payload'] ?? '')));
         }
+
+        if (isset($sections['rules'])) {
+            $rules = $sections['rules'];
+            $inherit = (bool) ($rules['inherit'] ?? false);
+            self::putMany($outletId, [
+                'pos.allow_credit' => $inherit ? null : (! empty($rules['allow_credit']) ? '1' : '0'),
+                'pos.allow_negative_stock' => $inherit ? null : (! empty($rules['allow_negative_stock']) ? '1' : '0'),
+                'pos.quick_cash' => $inherit ? null : json_encode(array_values(array_filter(array_map('intval', (array) ($rules['quick_cash'] ?? [])), fn (int $value) => $value > 0))),
+            ]);
+        }
+
+        if (isset($sections['pharmacy'])) {
+            $pharmacy = $sections['pharmacy'];
+            $inherit = (bool) ($pharmacy['inherit'] ?? false);
+            self::putMany($outletId, [
+                'pos.prescription_mode' => $inherit ? null : (($pharmacy['prescription_mode'] ?? 'strict') === 'warn' ? 'warn' : 'strict'),
+                'pos.allow_controlled_drugs' => $inherit ? null : (! empty($pharmacy['allow_controlled_drugs']) ? '1' : '0'),
+                'pos.block_expired_sale' => $inherit ? null : (! empty($pharmacy['block_expired_sale']) ? '1' : '0'),
+                'pos.near_expiry_discount_percent' => $inherit ? null : (string) (float) ($pharmacy['near_expiry_discount_percent'] ?? '0'),
+                'pos.near_expiry_discount_days' => $inherit ? null : (string) (int) ($pharmacy['near_expiry_discount_days'] ?? '2'),
+            ]);
+        }
+    }
+
+    /**
+     * @param  array<string, string>  $own
+     */
+    private static function inherits(array $own, string $section): bool
+    {
+        return array_intersect_key($own, array_flip(self::SECTION_KEYS[$section])) === [];
     }
 
     public static function forget(int $outletId): void

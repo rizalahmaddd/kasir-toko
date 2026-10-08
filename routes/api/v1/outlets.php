@@ -20,4 +20,5 @@ Route::prefix('outlets')->name('outlets.')->middleware('feature:settings.outlets
     Route::post('{outlet}/copy', [OutletController::class, 'copy'])->name('copy');
     Route::get('{outlet}/settings', [OutletController::class, 'settings'])->name('settings');
     Route::put('{outlet}/settings', [OutletController::class, 'updateSettings'])->name('settings.update');
+    Route::put('{outlet}/capabilities', [OutletController::class, 'updateCapabilities'])->name('capabilities.update');
 });

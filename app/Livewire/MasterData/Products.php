@@ -24,7 +24,6 @@ use App\Support\CurrentTenant;
 use App\Support\NumberFormatter;
 use App\Support\PlanLimits;
 use App\Support\ProductAttributes;
-use App\Support\StorePresets;
 use App\Support\StorePresets\AttributeField;
 use App\Support\TenantRule;
 use Illuminate\Database\Eloquent\Builder;
@@ -303,9 +302,7 @@ class Products extends Component
      */
     public function unitSuggestions(): array
     {
-        $type = app(CurrentTenant::class)->get()?->store_type;
-
-        return array_values(array_unique([...($type ? StorePresets::suggestedUnits($type) : []), ...self::UNITS]));
+        return array_values(array_unique([...ProductAttributes::suggestedUnits(), ...self::UNITS]));
     }
 
     public function save(DocumentNumberGenerator $numbers, StockService $stockService, OutletService $outlets, ProductCapabilityData $capabilityData): void

@@ -14,14 +14,12 @@ use App\Http\Resources\V1\SearchResultResource;
 use App\Livewire\MasterData\Products;
 use App\Support\Branding;
 use App\Support\CurrentOutlet;
-use App\Support\CurrentTenant;
 use App\Support\OpenApi\Attributes\ApiQuery;
 use App\Support\OpenApi\Attributes\ApiResponse;
 use App\Support\OpenApi\Attributes\ApiTag;
 use App\Support\OutletIdentity;
 use App\Support\PosSettings;
 use App\Support\ProductAttributes;
-use App\Support\StorePresets;
 use App\Support\StorePresets\AttributeField;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
@@ -82,9 +80,7 @@ class MetaController extends Controller
      */
     private function suggestedUnits(): array
     {
-        $type = app(CurrentTenant::class)->get()?->store_type;
-
-        return $type ? StorePresets::suggestedUnits($type) : [];
+        return ProductAttributes::suggestedUnits();
     }
 
     /**

@@ -13,6 +13,7 @@ use Spatie\Permission\Models\Role;
  *
  * Setiap tautan boleh punya:
  * - feature: kunci Features yang harus menyala
+ * - per_outlet: true bila feature dibaca untuk outlet aktif (menu operasional), bukan level toko
  * - can: ability Gate, atau [ability, model] untuk policy
  * - superadmin: true bila hanya untuk Superadmin
  * - multi_outlet: true bila hanya tampil di toko dengan lebih dari satu outlet
@@ -44,9 +45,9 @@ class Navigation
                         'children' => [
                             ['label' => 'Riwayat Transaksi', 'icon' => 'receipt', 'route' => 'sales.index', 'active' => 'sales.*', 'feature' => 'pos.sales', 'can' => 'pos.sell', 'mobile' => true, 'mobile_label' => 'Transaksi', 'keywords' => 'nota struk invoice batal void cetak ulang'],
                             ['label' => 'Shift Kasir', 'icon' => 'wallet', 'route' => 'shifts.index', 'active' => 'shifts.*', 'feature' => 'pos.shifts', 'can' => 'pos.sell', 'keywords' => 'buka tutup kasir laci setoran kas masuk keluar'],
-                            ['label' => 'Pesanan & Servis', 'icon' => 'clipboard-list', 'route' => 'orders.index', 'active' => 'orders.*', 'feature' => 'business.pre-order', 'can' => 'orders.manage', 'keywords' => 'pesanan pre order dp uang muka kue servis service hp tanda terima'],
-                            ['label' => 'Layar Dapur', 'icon' => 'chef-hat', 'route' => 'kitchen.board', 'feature' => 'business.order-type', 'can' => 'kitchen.view', 'keywords' => 'dapur kitchen tiket pesanan meja open bill masak barista'],
-                            ['label' => 'Resep', 'icon' => 'file-heart', 'route' => 'pharmacy.prescriptions', 'active' => 'pharmacy.*', 'feature' => 'business.prescription', 'can' => 'pharmacy.prescription.view', 'keywords' => 'resep dokter apotek obat keras pasien copy resep etiket'],
+                            ['label' => 'Pesanan & Servis', 'icon' => 'clipboard-list', 'route' => 'orders.index', 'active' => 'orders.*', 'feature' => 'business.pre-order', 'per_outlet' => true, 'can' => 'orders.manage', 'keywords' => 'pesanan pre order dp uang muka kue servis service hp tanda terima'],
+                            ['label' => 'Layar Dapur', 'icon' => 'chef-hat', 'route' => 'kitchen.board', 'feature' => 'business.order-type', 'per_outlet' => true, 'can' => 'kitchen.view', 'keywords' => 'dapur kitchen tiket pesanan meja open bill masak barista'],
+                            ['label' => 'Resep', 'icon' => 'file-heart', 'route' => 'pharmacy.prescriptions', 'active' => 'pharmacy.*', 'feature' => 'business.prescription', 'per_outlet' => true, 'can' => 'pharmacy.prescription.view', 'keywords' => 'resep dokter apotek obat keras pasien copy resep etiket'],
                             ['label' => 'Piutang (Kasbon)', 'icon' => 'hand-coins', 'route' => 'receivables.index', 'active' => 'receivables.*', 'feature' => 'pos.receivables', 'can' => 'receivables.manage', 'pro' => true, 'keywords' => 'hutang kasbon tagihan pelunasan bon'],
                         ],
                     ],
@@ -220,7 +221,7 @@ class Navigation
             return false;
         }
 
-        if (isset($link['feature']) && ! Features::enabled($link['feature'])) {
+        if (isset($link['feature']) && ! (($link['per_outlet'] ?? false) ? Features::enabledAt($link['feature']) : Features::enabled($link['feature']))) {
             return false;
         }
 

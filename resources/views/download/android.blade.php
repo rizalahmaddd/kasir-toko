@@ -34,9 +34,9 @@
                 </div>
 
                 <div class="mt-6 flex flex-col sm:flex-row sm:items-center gap-3">
-                    <x-primary-button :href="route('app.download.apk', $primary['abi'])" download>
+                    <x-primary-button size="sm" :href="route('app.download.apk', $primary['abi'])" download>
                         <i data-lucide="download" class="w-4 h-4"></i>
-                        Unduh APK ({{ Number::fileSize($primary['size'], precision: 1) }})
+                        <span>Unduh APK ({{ Number::fileSize($primary['size'], precision: 1) }})</span>
                     </x-primary-button>
                     <span class="text-xs text-slate-400">{{ $abiLabels[$primary['abi']]['title'] ?? $primary['abi'] }}</span>
                 </div>
@@ -50,26 +50,40 @@
             </section>
 
             <section class="bg-white dark:bg-slate-900 rounded-xl p-6 sm:p-8 border border-slate-200 dark:border-slate-800">
-                <h2 class="text-lg font-bold text-slate-900 dark:text-white">Cara memasang</h2>
-                <ol class="list-decimal pl-5 space-y-2 mt-3 text-sm leading-relaxed text-slate-700 dark:text-slate-300">
-                    <li>Ketuk <strong>Unduh APK</strong> di atas dari HP Android Anda, tunggu sampai selesai.</li>
-                    <li>Buka file dari notifikasi unduhan atau aplikasi <strong>File / Unduhan</strong>.</li>
-                    <li>Kalau muncul peringatan, izinkan <strong>Instal aplikasi tidak dikenal</strong> untuk browser atau aplikasi file yang dipakai, lalu kembali dan ketuk <strong>Instal</strong>.</li>
-                    <li>Buka aplikasi, lalu masuk dengan akun yang sama seperti di web.</li>
-                </ol>
+                <h2 class="text-lg font-bold text-slate-900 dark:text-white">Panduan Pemasangan Cepat</h2>
+                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 mt-4">
+                    <div class="p-3.5 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 space-y-1.5">
+                        <span class="w-6 h-6 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-xs font-bold flex items-center justify-center">1</span>
+                        <h3 class="text-xs font-bold text-slate-900 dark:text-slate-100">Unduh APK</h3>
+                        <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">Ketuk tombol unduh di atas dari browser ponsel Android Anda.</p>
+                    </div>
+                    <div class="p-3.5 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 space-y-1.5">
+                        <span class="w-6 h-6 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-xs font-bold flex items-center justify-center">2</span>
+                        <h3 class="text-xs font-bold text-slate-900 dark:text-slate-100">Izinkan Pemasangan</h3>
+                        <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">Buka file dari notifikasi unduhan, lalu izinkan instal dari sumber ini jika diminta.</p>
+                    </div>
+                    <div class="p-3.5 rounded-xl border border-slate-100 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 space-y-1.5">
+                        <span class="w-6 h-6 rounded-full bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 text-xs font-bold flex items-center justify-center">3</span>
+                        <h3 class="text-xs font-bold text-slate-900 dark:text-slate-100">Buka &amp; Masuk</h3>
+                        <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">Buka aplikasi kasir dan masuk dengan akun toko Anda yang sama.</p>
+                    </div>
+                </div>
                 <p class="mt-4 text-xs text-slate-500 dark:text-slate-400">
-                    Memperbarui ke versi baru cukup pasang APK terbaru di atas aplikasi lama; data dan login tidak hilang.
+                    Memperbarui ke versi baru cukup pasang APK terbaru di atas aplikasi lama; data dan login Anda tidak hilang.
                 </p>
             </section>
 
-            <section class="bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800">
-                <div class="px-6 sm:px-8 pt-6">
-                    <h2 class="text-lg font-bold text-slate-900 dark:text-white">Semua varian</h2>
-                    <p class="text-xs text-slate-500 dark:text-slate-400 mt-1">Gagal memasang versi utama? Coba varian lain yang cocok dengan perangkat Anda.</p>
-                </div>
-                <ul class="mt-4 divide-y divide-slate-200 dark:divide-slate-800">
+            <details class="group bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 overflow-hidden">
+                <summary class="px-6 py-4 flex items-center justify-between cursor-pointer select-none hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition">
+                    <div>
+                        <h2 class="text-sm font-bold text-slate-900 dark:text-white">Varian Lain &amp; Informasi Teknis (Opsional)</h2>
+                        <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">Untuk perangkat khusus (32-bit lama, Chromebook, emulator) dan verifikasi SHA-256.</p>
+                    </div>
+                    <i data-lucide="chevron-down" class="w-4 h-4 text-slate-400 transition-transform group-open:rotate-180"></i>
+                </summary>
+                <ul class="divide-y divide-slate-200 dark:divide-slate-800 border-t border-slate-200 dark:border-slate-800">
                     @foreach ($release['files'] as $file)
-                        <li class="px-6 sm:px-8 py-4 flex flex-col sm:flex-row sm:items-center gap-3">
+                        <li class="px-6 py-3.5 flex flex-col sm:flex-row sm:items-center gap-3">
                             <div class="flex-1 min-w-0">
                                 <div class="flex items-center gap-2">
                                     <span class="text-sm font-semibold text-slate-900 dark:text-slate-100">{{ $abiLabels[$file['abi']]['title'] ?? $file['abi'] }}</span>
@@ -78,16 +92,16 @@
                                     @endif
                                 </div>
                                 <p class="text-xs text-slate-500 dark:text-slate-400 mt-0.5">{{ $abiLabels[$file['abi']]['description'] ?? '' }}</p>
-                                <p class="text-[11px] text-slate-500 dark:text-slate-400 mt-1 font-mono break-all">SHA-256: {{ $file['sha256'] }}</p>
+                                <p class="text-[10px] text-slate-400 mt-0.5 font-mono break-all select-all">SHA-256: {{ $file['sha256'] }}</p>
                             </div>
                             <x-secondary-button size="sm" :href="route('app.download.apk', $file['abi'])" download class="shrink-0">
                                 <i data-lucide="download" class="w-3.5 h-3.5"></i>
-                                Unduh · {{ Number::fileSize($file['size'], precision: 1) }}
+                                <span>Unduh ({{ Number::fileSize($file['size'], precision: 1) }})</span>
                             </x-secondary-button>
                         </li>
                     @endforeach
                 </ul>
-            </section>
+            </details>
         @endif
     </div>
 </x-legal-layout>

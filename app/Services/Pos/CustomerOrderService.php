@@ -15,6 +15,7 @@ use App\Models\Product;
 use App\Models\User;
 use App\Services\DocumentNumberGenerator;
 use App\Support\CurrentOutlet;
+use App\Support\Features;
 use App\Support\NumberFormatter;
 use App\Support\PosSettings;
 use Illuminate\Support\Facades\DB;
@@ -36,6 +37,10 @@ class CustomerOrderService
     {
         $outletId = app(CurrentOutlet::class)->idOrPrimary() ?? throw new PosException('Toko belum punya outlet.');
         app(CurrentOutlet::class)->ensureOperational($outletId);
+
+        if (! Features::enabledAt('business.pre-order', $outletId)) {
+            throw new PosException('Pesanan & Servis tidak aktif di outlet ini. Ganti outlet atau aktifkan di pengaturan fitur outlet.', 'feature_off_at_outlet');
+        }
 
         return DB::transaction(function () use ($user, $data, $outletId) {
             $customer = isset($data['customer_id']) ? Customer::query()->find($data['customer_id']) : null;

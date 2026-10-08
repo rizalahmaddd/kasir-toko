@@ -173,26 +173,27 @@ class CashierController extends Controller
             'held_orders_count' => app(HeldOrderService::class)->query($user)->count(),
             'service_charge_rate' => PosSettings::serviceChargeConfiguredRate(),
             'service_charge_dine_in_only' => PosSettings::serviceChargeDineInOnly(),
-            'order_type_enabled' => Features::enabled('business.order-type'),
-            'modifiers_enabled' => Features::enabled('business.modifiers'),
-            'tiered_price_enabled' => Features::enabled('business.tiered-price'),
-            'variants_enabled' => Features::enabled('business.variants'),
+            'order_type_enabled' => Features::enabledAt('business.order-type'),
+            'modifiers_enabled' => Features::enabledAt('business.modifiers'),
+            'tiered_price_enabled' => Features::enabledAt('business.tiered-price'),
+            'variants_enabled' => Features::enabledAt('business.variants'),
             'near_expiry_discount_percent' => PosSettings::nearExpiryDiscountPercent(),
-            'serials_enabled' => Features::enabled('business.serial-number'),
-            'pre_order_enabled' => Features::enabled('business.pre-order') && $user->can('orders.manage'),
-            'delivery_note_enabled' => Features::enabled('business.delivery-note'),
+            'serials_enabled' => Features::enabledAt('business.serial-number'),
+            'pre_order_enabled' => Features::enabledAt('business.pre-order') && $user->can('orders.manage'),
+            'delivery_note_enabled' => Features::enabledAt('business.delivery-note'),
         ]);
     }
 
     /**
      * Kategori untuk tab kasir.
      *
-     * Hanya kategori aktif yang punya produk aktif.
+     * Hanya kategori aktif yang punya produk aktif dan tersedia di outlet aktif.
      */
     #[ApiResponse(CategoryResource::class, collection: true)]
     public function categories(): AnonymousResourceCollection
     {
         $categories = Category::query()
+            ->availableAt(app(CurrentOutlet::class)->idOrPrimary() ?? 0)
             ->where('is_active', true)
             ->whereHas('products', fn (Builder $query) => $query->where('is_active', true))
             ->orderBy('sort_order')
@@ -205,7 +206,7 @@ class CashierController extends Controller
     /**
      * Katalog produk kasir.
      *
-     * Hanya produk aktif. Pakai `ids` untuk menyegarkan harga & stok keranjang yang dipulihkan;
+     * Hanya produk aktif yang dijual di outlet aktif. Pakai `ids` untuk menyegarkan harga & stok keranjang yang dipulihkan;
      * produk yang tidak kembali berarti sudah dihapus/nonaktif.
      */
     #[ApiQuery('search', description: 'Cari nama atau SKU, atau barcode yang persis sama.')]
@@ -222,7 +223,8 @@ class CashierController extends Controller
             ->withOutletData()
             ->with(['category', 'units', 'priceTiers', 'modifierGroups.modifiers', 'components.component'])
             ->where('is_active', true)
-            ->when($ids === null && Features::enabled('business.variants'), fn (Builder $query) => $query->whereNull('parent_id'))
+            ->sellableAt()
+            ->when($ids === null && Features::enabledAt('business.variants'), fn (Builder $query) => $query->whereNull('parent_id'))
             ->search($request->query('search'))
             ->when($request->integer('category_id'), fn (Builder $query, int $categoryId) => $query->where('category_id', $categoryId))
             ->when($ids !== null, fn (Builder $query) => $query->whereIn('products.id', $ids))
@@ -238,13 +240,14 @@ class CashierController extends Controller
      * Cari produk dari barcode/SKU.
      *
      * Untuk scanner: barcode produk dicocokkan dulu, lalu barcode satuan jual (`matched_unit_id` menunjuk
-     * satuan yang discan), lalu SKU, lalu nomor seri/IMEI yang tersedia (`matched_serial`). 404 bila tidak ada produk aktif.
+     * satuan yang discan), lalu SKU, lalu nomor seri/IMEI yang tersedia (`matched_serial`). 404 bila tidak ada produk aktif;
+     * pesannya menyebut nama produk bila produk ada tapi tidak dijual di outlet aktif.
      */
     #[ApiQuery('code', description: 'Hasil scan barcode atau SKU.', required: true)]
     public function lookup(Request $request): ProductResource
     {
         $code = trim($request->validate(['code' => ['required', 'string', 'max:64']])['code']);
-        $query = fn () => Product::query()->withOutletData()->with(['category', 'units', 'priceTiers', 'modifierGroups.modifiers', 'components.component'])->where('is_active', true);
+        $query = fn () => Product::query()->withOutletData()->with(['category', 'units', 'priceTiers', 'modifierGroups.modifiers', 'components.component'])->where('is_active', true)->sellableAt();
 
         $product = $query()->where('barcode', $code)->first();
 
@@ -254,8 +257,12 @@ class CashierController extends Controller
 
         $product ??= $query()->where('sku', $code)->first();
 
-        if (! $product && Features::enabled('business.serial-number') && ($serial = ProductSerial::query()->available()->where('outlet_id', app(CurrentOutlet::class)->idOrPrimary())->where('serial', mb_strtoupper($code))->first())) {
+        if (! $product && Features::enabledAt('business.serial-number') && ($serial = ProductSerial::query()->available()->where('outlet_id', app(CurrentOutlet::class)->idOrPrimary())->where('serial', mb_strtoupper($code))->first())) {
             $product = $query()->whereKey($serial->product_id)->first()?->setAttribute('matched_serial', $serial->serial);
+        }
+
+        if ($product === null && ($elsewhere = Product::query()->where('is_active', true)->where(fn (Builder $query) => $query->where('barcode', $code)->orWhere('sku', $code))->first())) {
+            abort(404, "{$elsewhere->name} tidak dijual di outlet ini.");
         }
 
         abort_if($product === null, 404);

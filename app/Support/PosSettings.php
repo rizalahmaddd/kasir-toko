@@ -113,7 +113,15 @@ class PosSettings
      */
     public static function quickCash(): array
     {
-        $values = json_decode(self::get('pos.quick_cash'), true);
+        return self::parseQuickCash(self::get('pos.quick_cash'));
+    }
+
+    /**
+     * @return list<int>
+     */
+    public static function parseQuickCash(string $json): array
+    {
+        $values = json_decode($json, true);
 
         return array_values(array_filter(array_map('intval', is_array($values) ? $values : []), fn (int $value) => $value > 0));
     }
@@ -166,7 +174,7 @@ class PosSettings
      */
     public static function serviceChargeDineInOnly(): bool
     {
-        return self::get('pos.service_charge_dine_in_only') === '1' && Features::enabled('business.order-type');
+        return self::get('pos.service_charge_dine_in_only') === '1' && Features::enabledAt('business.order-type');
     }
 
     /**
@@ -174,7 +182,7 @@ class PosSettings
      */
     public static function nearExpiryDiscountPercent(): float
     {
-        return Features::enabled('business.batch-expiry') ? max(0, min(90, (float) self::get('pos.near_expiry_discount_percent'))) : 0.0;
+        return Features::enabledAt('business.batch-expiry') ? max(0, min(90, (float) self::get('pos.near_expiry_discount_percent'))) : 0.0;
     }
 
     public static function nearExpiryDiscountDays(): int

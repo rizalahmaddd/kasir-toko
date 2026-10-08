@@ -82,7 +82,7 @@ class KitchenTicketService
      */
     public function send(array $items, array $sent, string $label, ?string $orderType, ?User $user, ?Sale $sale = null, ?int $outletId = null): ?KitchenTicket
     {
-        if (! Features::enabled('business.order-type')) {
+        if (! Features::enabledAt('business.order-type', $outletId)) {
             return null;
         }
 

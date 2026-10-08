@@ -2,6 +2,7 @@
 
 namespace App\Services;
 
+use App\Enums\StoreType;
 use App\Models\CashShift;
 use App\Models\HeldOrder;
 use App\Models\Outlet;
@@ -10,8 +11,10 @@ use App\Models\ProductOutletPrice;
 use App\Models\Tenant;
 use App\Models\User;
 use App\Support\CurrentTenant;
+use App\Support\OutletFeatures;
 use App\Support\OutletSettings;
 use App\Support\PlanLimits;
+use App\Support\StorePresets;
 use App\Support\TenantRule;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Validation\ValidationException;
@@ -49,11 +52,14 @@ class OutletService
     }
 
     /**
+     * $preset diisi bila outlet ini jenis usaha lain dari outlet sumbernya, mis. Apotek di toko Kelontong.
+     *
      * @param  array{name: string, code: string, address?: ?string, phone?: ?string}  $data
+     * @param  array{store_type: StoreType, include_sample_products?: bool, categories?: list<string>|null, capabilities?: list<string>|null}|null  $preset
      */
-    public function create(array $data, User $actor, ?int $copyFromOutletId = null): Outlet
+    public function create(array $data, User $actor, ?int $copyFromOutletId = null, ?array $preset = null): Outlet
     {
-        return DB::transaction(function () use ($data, $actor, $copyFromOutletId) {
+        return DB::transaction(function () use ($data, $actor, $copyFromOutletId, $preset) {
             PlanLimits::ensureCanAdd('outlets', 'name');
 
             $existing = Outlet::query()->count();
@@ -70,6 +76,7 @@ class OutletService
             ]);
 
             $this->seedStocks($outlet);
+            $this->inheritBusinessProfile($outlet, $source);
 
             // Pengguna terbatas di toko satu outlet selama ini memakai outlet utama tanpa penugasan; jadikan eksplisit.
             if ($existing === 1) {
@@ -84,11 +91,62 @@ class OutletService
                 $this->copyConfiguration($source, $outlet);
             }
 
+            if ($preset !== null) {
+                app(StorePresetApplier::class)->applyToOutlet(
+                    $outlet,
+                    $preset['store_type'],
+                    $preset['include_sample_products'] ?? true,
+                    $preset['categories'] ?? null,
+                    $preset['capabilities'] ?? null,
+                );
+            }
+
             activity()->performedOn($outlet)->causedBy($actor)->event('created')
                 ->log("Outlet {$outlet->name} ({$outlet->code}) dibuat".($source ? ", pengaturan dan harga disalin dari {$source->name}" : '').'.');
 
             return $outlet;
         });
+    }
+
+    /**
+     * Outlet baru memakai jenis usaha dan fitur outlet yang disalin, atau fitur outlet utama. Tanpa
+     * ini outlet baru akan mengikuti daftar toko, yang bisa memuat fitur khusus outlet lain.
+     */
+    private function inheritBusinessProfile(Outlet $outlet, ?Outlet $source): void
+    {
+        $template = $source ?? Outlet::query()->where('is_primary', true)->whereKeyNot($outlet->id)->first();
+
+        if (! $template) {
+            return;
+        }
+
+        $outlet->forceFill([
+            'store_type' => $source?->store_type,
+            'capabilities' => $template->capabilities,
+            'disabled_features' => $template->disabled_features,
+        ])->saveQuietly();
+        OutletFeatures::flush();
+    }
+
+    /**
+     * Ganti jenis usaha outlet. Hanya menambah: kategori dan fitur preset baru dinyalakan, fitur dan
+     * kategori lama tetap ada supaya data transaksi outlet ini tidak kehilangan konteksnya.
+     */
+    public function changeStoreType(Outlet $outlet, StoreType $type, bool $includeSampleProducts = false): Outlet
+    {
+        if ($outlet->store_type === $type) {
+            return $outlet;
+        }
+
+        app(StorePresetApplier::class)->applyToOutlet(
+            $outlet,
+            $type,
+            $includeSampleProducts,
+            null,
+            array_values(array_unique([...OutletFeatures::capabilities($outlet->id), ...StorePresets::capabilities($type)])),
+        );
+
+        return $outlet;
     }
 
     /**
@@ -220,6 +278,7 @@ class OutletService
             HeldOrder::query()->withoutGlobalScopes()->where('outlet_id', $outlet->id)->delete();
             User::query()->where('default_outlet_id', $outlet->id)->update(['default_outlet_id' => null]);
             $outlet->delete();
+            app(BusinessCapabilities::class)->refreshStoreList();
 
             activity()->causedBy($actor)->event('deleted')->log("Outlet {$outlet->name} dihapus.");
         });

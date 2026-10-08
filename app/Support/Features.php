@@ -273,6 +273,17 @@ class Features
     }
 
     /**
+     * Versi per outlet dari enabled(), untuk kasir, transaksi, dan menu operasional. Master data,
+     * laporan, dan data integritas stok tetap memakai enabled(): kalau form produk ikut outlet,
+     * field yang tersembunyi di outlet lain akan terlewat saat disimpan dan datanya hilang.
+     */
+    public static function enabledAt(string $key, ?int $outletId = null): bool
+    {
+        return self::enabled($key)
+            && OutletFeatures::allows($key, $outletId ?? app(CurrentOutlet::class)->idOrPrimary());
+    }
+
+    /**
      * Sakelar fitur itu sendiri, tanpa melihat sakelar modulnya.
      *
      * @param  list<string>|null  $disabled

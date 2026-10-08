@@ -30,7 +30,7 @@ class HeldOrderService
      */
     public function query(User $user): Builder
     {
-        $tables = Features::enabled('business.order-type');
+        $tables = Features::enabledAt('business.order-type');
 
         return HeldOrder::query()
             ->forOutlet(app(CurrentOutlet::class)->id())
@@ -55,7 +55,7 @@ class HeldOrderService
             throw new PosException('Keranjang terlalu besar untuk ditunda.');
         }
 
-        $tables = Features::enabled('business.order-type');
+        $tables = Features::enabledAt('business.order-type');
         $orderType = $tables ? OrderType::tryFrom((string) ($cart['orderType'] ?? ''))?->value : null;
         $table = $orderType === OrderType::DineIn->value && filled($cart['table'] ?? null) ? mb_substr(trim((string) $cart['table']), 0, 30) : null;
         $cart['items'] = $items;

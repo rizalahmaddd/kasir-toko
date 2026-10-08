@@ -265,6 +265,38 @@ class Product extends Model
     }
 
     /**
+     * Produk yang dijual di outlet: tanpa kategori, atau kategorinya tidak dibatasi ke outlet lain.
+     *
+     * @param  Builder<Product>  $query
+     */
+    public function scopeAvailableAt(Builder $query, ?int $outletId = null): void
+    {
+        $outletId ??= app(CurrentOutlet::class)->idOrPrimary() ?? 0;
+
+        $query->where(fn (Builder $query) => $query
+            ->whereNull('products.category_id')
+            ->orWhereHas('category', fn (Builder $category) => $category->availableAt($outletId)));
+    }
+
+    /**
+     * Produk yang boleh dijual kasir outlet: tersedia di outlet, dan tidak bergantung pada fitur yang
+     * dimatikan di outlet itu (obat wajib resep, barang ber-IMEI, paket/racikan). Kasir dan checkout
+     * memakai aturan yang sama supaya tidak ada produk yang tampil tapi ditolak saat bayar.
+     *
+     * @param  Builder<Product>  $query
+     */
+    public function scopeSellableAt(Builder $query, ?int $outletId = null): void
+    {
+        $outletId ??= app(CurrentOutlet::class)->idOrPrimary() ?? 0;
+        $offAtOutlet = fn (string $key): bool => Features::enabled($key) && ! Features::enabledAt($key, $outletId);
+
+        $query->availableAt($outletId)
+            ->when($offAtOutlet('business.prescription'), fn (Builder $query) => $query->where('products.requires_prescription', false))
+            ->when($offAtOutlet('business.serial-number'), fn (Builder $query) => $query->where(fn (Builder $query) => $query->where('products.track_serial', false)->orWhere('products.track_stock', false)))
+            ->when($offAtOutlet('business.components'), fn (Builder $query) => $query->whereDoesntHave('components'));
+    }
+
+    /**
      * Muat stok, stok minimum, dan harga outlet ke model yang sudah ada (mis. hasil route binding),
      * supaya outletStock() dan effectivePrice() tidak jatuh ke nilai total/bawaan.
      */

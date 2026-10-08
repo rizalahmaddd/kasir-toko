@@ -2,9 +2,11 @@
 
 namespace App\Models;
 
+use App\Enums\StoreType;
 use App\Models\Concerns\Auditable;
 use App\Models\Concerns\BelongsToTenant;
 use App\Support\CurrentOutlet;
+use App\Support\OutletFeatures;
 use Database\Factories\OutletFactory;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -26,12 +28,18 @@ class Outlet extends Model
 
     public const DEFAULT_CODE = 'PST';
 
-    protected $fillable = ['name', 'code', 'address', 'phone', 'is_primary', 'is_active', 'priority'];
+    protected $fillable = ['name', 'code', 'address', 'phone', 'is_primary', 'is_active', 'priority', 'store_type', 'capabilities', 'disabled_features'];
 
     protected static function booted(): void
     {
-        static::saved(fn () => app(CurrentOutlet::class)->flush());
-        static::deleted(fn () => app(CurrentOutlet::class)->flush());
+        static::saved(function () {
+            app(CurrentOutlet::class)->flush();
+            OutletFeatures::flush();
+        });
+        static::deleted(function () {
+            app(CurrentOutlet::class)->flush();
+            OutletFeatures::flush();
+        });
     }
 
     /**
@@ -40,6 +48,22 @@ class Outlet extends Model
     public function users(): BelongsToMany
     {
         return $this->belongsToMany(User::class, 'outlet_user')->withoutGlobalScopes();
+    }
+
+    /**
+     * @return BelongsToMany<Category, $this>
+     */
+    public function categories(): BelongsToMany
+    {
+        return $this->belongsToMany(Category::class, 'category_outlet');
+    }
+
+    /**
+     * Jenis usaha outlet; outlet yang belum diberi jenis sendiri mengikuti jenis toko.
+     */
+    public function effectiveStoreType(): ?StoreType
+    {
+        return $this->store_type ?? $this->tenant?->store_type;
     }
 
     /**
@@ -106,6 +130,9 @@ class Outlet extends Model
             'is_primary' => 'boolean',
             'is_active' => 'boolean',
             'priority' => 'integer',
+            'store_type' => StoreType::class,
+            'capabilities' => 'array',
+            'disabled_features' => 'array',
         ];
     }
 }

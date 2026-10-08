@@ -298,7 +298,8 @@ function posCashier(config) {
         // Penyimpanan lokal
 
         storageKey() {
-            return `pos-cart:${this.config.userId}`;
+            const outletId = this.config.outletId || 0;
+            return `pos-cart:${this.config.userId}:${outletId}`;
         },
 
         persist() {
@@ -311,7 +312,15 @@ function posCashier(config) {
 
         restore() {
             try {
-                const saved = JSON.parse(localStorage.getItem(this.storageKey()) || 'null');
+                let saved = JSON.parse(localStorage.getItem(this.storageKey()) || 'null');
+                if (!saved) {
+                    const legacyKey = `pos-cart:${this.config.userId}`;
+                    const legacy = JSON.parse(localStorage.getItem(legacyKey) || 'null');
+                    if (legacy && Array.isArray(legacy.items) && legacy.items.length) {
+                        saved = legacy;
+                        localStorage.removeItem(legacyKey);
+                    }
+                }
                 if (saved && Array.isArray(saved.items)) {
                     this.cart = { ...this.newCart(), ...saved, uuid: saved.uuid || uuid() };
                 }
@@ -893,6 +902,10 @@ function posCashier(config) {
                 return false;
             }
             const product = await this.$wire.findByCode(code);
+            if (product?.blocked) {
+                notify(product.blocked, 'error');
+                return true;
+            }
             if (product) {
                 this.add(product, product.unit_id ?? undefined);
                 notify(`${product.name} ditambahkan.`);

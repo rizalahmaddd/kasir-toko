@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api\V1\Outlets;
 
+use App\Enums\StoreType;
 use App\Http\Controllers\Api\V1\Controller;
 use App\Http\Requests\Api\V1\Outlets\OutletRequest;
 use App\Http\Requests\Api\V1\Outlets\UpdateOutletSettingsRequest;
@@ -10,12 +11,16 @@ use App\Http\Resources\V1\Outlets\OutletSettingsResource;
 use App\Http\Resources\V1\Outlets\OutletUserResource;
 use App\Models\Outlet;
 use App\Models\User;
+use App\Services\BusinessCapabilities;
 use App\Services\OutletService;
 use App\Support\CurrentOutlet;
+use App\Support\Features;
 use App\Support\OpenApi\Attributes\ApiQuery;
 use App\Support\OpenApi\Attributes\ApiResponse;
 use App\Support\OpenApi\Attributes\ApiTag;
+use App\Support\OutletFeatures;
 use App\Support\OutletSettings;
+use App\Support\StorePresets;
 use Illuminate\Http\Request;
 use Illuminate\Http\Resources\Json\AnonymousResourceCollection;
 use Illuminate\Http\Response;
@@ -68,13 +73,22 @@ class OutletController extends Controller
      * Tambah outlet.
      *
      * Ditolak 422 pada `name` bila batas outlet paket tercapai. `copy_from_outlet_id` menyalin
-     * pajak, metode bayar, struk, dan harga khusus dari outlet lain sebagai titik awal.
+     * pajak, metode bayar, struk, dan harga khusus dari outlet lain sebagai titik awal. Tanpa
+     * `store_type`, jenis usaha dan fitur mengikuti outlet sumber atau outlet utama. Dengan `store_type`
+     * (mis. outlet apotek di toko kelontong), preset jenis itu diterapkan khusus ke outlet ini:
+     * kategori contoh hanya tampil di outlet ini, `capabilities` (bawaan: saran preset) hanya menyala
+     * di outlet ini, dan pajak toko tidak berubah.
      */
     #[ApiResponse(OutletResource::class, status: 201)]
     public function store(OutletRequest $request, OutletService $service)
     {
         $data = $request->validated();
-        $outlet = $service->create($data, $request->user(), isset($data['copy_from_outlet_id']) ? (int) $data['copy_from_outlet_id'] : null);
+        $preset = isset($data['store_type']) ? [
+            'store_type' => StoreType::from($data['store_type']),
+            'include_sample_products' => (bool) ($data['include_sample_products'] ?? true),
+            'capabilities' => $data['capabilities'] ?? null,
+        ] : null;
+        $outlet = $service->create($data, $request->user(), isset($data['copy_from_outlet_id']) ? (int) $data['copy_from_outlet_id'] : null, $preset);
 
         return $this->created(new OutletResource($outlet));
     }
@@ -82,11 +96,46 @@ class OutletController extends Controller
     /**
      * Ubah outlet.
      *
-     * Kode tidak bisa diubah setelah outlet dipakai bertransaksi.
+     * Kode tidak bisa diubah setelah outlet dipakai bertransaksi. `store_type` yang berbeda menerapkan
+     * preset jenis itu secara menambah: kategori dan fitur baru dinyalakan, yang lama tetap ada.
      */
     public function update(OutletRequest $request, Outlet $outlet, OutletService $service): OutletResource
     {
-        return new OutletResource($service->update($outlet, $request->validated()));
+        $data = $request->validated();
+        $outlet = $service->update($outlet, $data);
+
+        if (! empty($data['store_type'])) {
+            $service->changeStoreType($outlet, StoreType::from($data['store_type']));
+        }
+
+        return new OutletResource($outlet);
+    }
+
+    /**
+     * Fitur usaha outlet.
+     *
+     * `capabilities` = fitur khusus usaha yang menyala di outlet ini (mis. resep, batch & kedaluwarsa).
+     * `disabled_features` = fitur kasir yang dimatikan khusus outlet ini (`pos.receivables`,
+     * `pos.customer-display`). Daftar fitur level toko (`enabled_features` di `auth/me`) menjadi
+     * gabungan semua outlet.
+     */
+    public function updateCapabilities(Request $request, Outlet $outlet, BusinessCapabilities $capabilities): OutletResource
+    {
+        $this->authorizeManage($request);
+        $data = $request->validate([
+            'capabilities' => ['present', 'array'],
+            'capabilities.*' => [Rule::in(Features::optInFeatures())],
+            'disabled_features' => ['sometimes', 'array'],
+            'disabled_features.*' => [Rule::in(StorePresets::MANAGED_FEATURES)],
+        ]);
+
+        $capabilities->syncOutlet($outlet, $data['capabilities']);
+
+        if (array_key_exists('disabled_features', $data)) {
+            OutletFeatures::setDisabled($outlet, $data['disabled_features']);
+        }
+
+        return new OutletResource($outlet->fresh());
     }
 
     /**
@@ -196,7 +245,8 @@ class OutletController extends Controller
     /**
      * Pengaturan outlet.
      *
-     * Pajak, metode bayar, struk, dan QRIS. Bagian `inherit: true` mengikuti pengaturan toko.
+     * Pajak, layanan, metode bayar, struk, QRIS, aturan kasir (`rules`: kasbon, stok minus, uang cepat), dan
+     * aturan apotek (`pharmacy`). Bagian `inherit: true` mengikuti pengaturan toko.
      */
     public function settings(Request $request, Outlet $outlet): OutletSettingsResource
     {

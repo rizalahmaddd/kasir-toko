@@ -17,13 +17,15 @@ use Spatie\Permission\Models\Permission;
  * this account may use and `current_outlet_id` the one the server would pick without an
  * `X-Outlet-Id` header. `app.update_required` is true when the shop has several outlets but the
  * client (`X-App-Version` header) is older than `app.min_supported_version`.
+ * `enabled_features` is store-wide (any outlet uses it) and drives master data screens; `outlet_features`
+ * is what is switched on at the current outlet and drives the cashier and operational menus.
  *
  * @mixin User
  */
 class CurrentUserResource extends JsonResource
 {
     /**
-     * @return array{id: int, name: string, username: string|null, email: string, phone: string|null, roles: list<string>, permissions: list<string>, is_superadmin: bool, all_outlets: bool, outlets: list<OutletResource>, current_outlet_id: int|null, enabled_features: list<string>, app: array{min_supported_version: string, update_required: bool}, tenant: TenantResource|null}
+     * @return array{id: int, name: string, username: string|null, email: string, phone: string|null, roles: list<string>, permissions: list<string>, is_superadmin: bool, all_outlets: bool, outlets: list<OutletResource>, current_outlet_id: int|null, enabled_features: list<string>, outlet_features: list<string>, app: array{min_supported_version: string, update_required: bool}, tenant: TenantResource|null}
      */
     public function toArray(Request $request): array
     {
@@ -51,6 +53,7 @@ class CurrentUserResource extends JsonResource
             'outlets' => OutletResource::collection($outlets),
             'current_outlet_id' => $current->id() ?? $current->pickDefault([$this->default_outlet_id]),
             'enabled_features' => self::enabledFeatures(),
+            'outlet_features' => self::enabledFeatures(outletLevel: true),
             'app' => [
                 'min_supported_version' => $minVersion,
                 'update_required' => $current->isMultiOutlet() && version_compare((string) $request->header('X-App-Version', '0'), $minVersion, '<'),
@@ -62,13 +65,13 @@ class CurrentUserResource extends JsonResource
     /**
      * @return list<string>
      */
-    public static function enabledFeatures(): array
+    public static function enabledFeatures(bool $outletLevel = false): array
     {
         $enabled = [];
 
         foreach (Features::MODULES as $module => $definition) {
             foreach (array_keys($definition['features']) as $feature) {
-                if (Features::enabled("{$module}.{$feature}")) {
+                if ($outletLevel ? Features::enabledAt("{$module}.{$feature}") : Features::enabled("{$module}.{$feature}")) {
                     $enabled[] = "{$module}.{$feature}";
                 }
             }

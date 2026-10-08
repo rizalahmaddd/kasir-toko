@@ -6,12 +6,15 @@ use App\Enums\PaymentMethod;
 use App\Enums\StoreType;
 use App\Models\Category;
 use App\Models\ModifierGroup;
+use App\Models\Outlet;
 use App\Models\Product;
 use App\Models\Sale;
 use App\Models\Setting;
 use App\Models\Tenant;
 use App\Support\CurrentTenant;
 use App\Support\Features;
+use App\Support\OutletFeatures;
+use App\Support\OutletSettings;
 use App\Support\StorePresets;
 use App\Support\StorePresets\PresetProduct;
 use Illuminate\Database\Eloquent\Model;
@@ -62,7 +65,7 @@ class StorePresetApplier
 
             return DB::transaction(function () use ($tenant, $type, $includeSampleProducts, $selectedCategories, $customSettings, $capabilities, $kept) {
                 // One summary log entry instead of an audit row and realtime broadcast per product.
-                $result = Model::withoutEvents(fn () => $this->createCatalog($type, $includeSampleProducts, $selectedCategories, $capabilities));
+                $result = Model::withoutEvents(fn () => $this->createCatalog($type, $includeSampleProducts, $selectedCategories, $capabilities, null));
 
                 if (in_array('business.modifiers', $capabilities, true)) {
                     Model::withoutEvents(fn () => $this->createModifierGroups($type));
@@ -99,7 +102,13 @@ class StorePresetApplier
 
                 $untouched = array_diff(Features::disabledKeys(), StorePresets::MANAGED_FEATURES);
                 Features::setDisabled([...$untouched, ...StorePresets::disabledFeatures($type)]);
-                $this->capabilities->sync([...$capabilities, ...$kept]);
+                $primary = Outlet::query()->where('is_primary', true)->first();
+
+                if ($primary && Outlet::query()->count() > 1) {
+                    $this->capabilities->syncOutlet($primary, [...$capabilities, ...$kept]);
+                } else {
+                    $this->capabilities->sync([...$capabilities, ...$kept]);
+                }
                 $this->seedExtraRoles($type);
 
                 $tenant->forceFill(['store_type' => $type, 'onboarded_at' => $tenant->onboarded_at ?? now()])->save();
@@ -114,6 +123,68 @@ class StorePresetApplier
                 return [...$result, 'capabilities' => $capabilities, 'capabilities_kept' => $kept];
             });
         });
+    }
+
+    /**
+     * Preset untuk satu outlet, mis. outlet Apotek di toko Kelontong. Hanya menambah: kategori baru
+     * dibatasi ke outlet ini, kapabilitas dan setting khas preset hanya berlaku di outlet ini, dan
+     * pajak serta setting toko tidak disentuh. Boleh walau toko sudah punya penjualan.
+     *
+     * @param  list<string>|null  $capabilities  null = kapabilitas bawaan preset
+     * @return array{categories_created: int, products_created: int, products_skipped: int, capabilities: list<string>}
+     */
+    public function applyToOutlet(
+        Outlet $outlet,
+        StoreType $type,
+        bool $includeSampleProducts = true,
+        ?array $selectedCategories = null,
+        ?array $capabilities = null,
+    ): array {
+        $capabilities = array_values(array_intersect($capabilities ?? StorePresets::capabilities($type), Features::optInFeatures()));
+
+        return DB::transaction(function () use ($outlet, $type, $includeSampleProducts, $selectedCategories, $capabilities) {
+            $result = Model::withoutEvents(fn () => $this->createCatalog($type, $includeSampleProducts, $selectedCategories, $capabilities, $outlet));
+
+            if (in_array('business.modifiers', $capabilities, true)) {
+                Model::withoutEvents(fn () => $this->createModifierGroups($type));
+            }
+
+            $this->capabilities->syncOutlet($outlet, $capabilities);
+            $this->seedExtraRoles($type);
+
+            $disabled = StorePresets::disabledFeatures($type);
+            OutletFeatures::setDisabled($outlet, $disabled);
+            OutletSettings::putMany($outlet->id, [
+                ...array_intersect_key(StorePresets::for($type)->settings(), array_flip(OutletSettings::KEYS)),
+                ...(in_array('pos.receivables', $disabled, true) ? ['pos.allow_credit' => '0'] : []),
+            ]);
+            OutletSettings::forget($outlet->id);
+
+            $outlet->forceFill(['store_type' => $type])->save();
+
+            activity('settings')->performedOn($outlet)->causedBy(auth()->user())->log(sprintf(
+                'Preset %s diterapkan ke outlet %s: %d kategori dan %d produk baru.',
+                $type->label(),
+                $outlet->name,
+                $result['categories_created'],
+                $result['products_created'],
+            ));
+
+            return [...$result, 'capabilities' => $capabilities];
+        });
+    }
+
+    /**
+     * Kategori bernama sama yang sudah dibatasi ke outlet lain ikut dibuka untuk outlet ini; kategori
+     * untuk semua outlet dibiarkan.
+     */
+    private function shareWithOutlet(Category $category, Outlet $outlet): void
+    {
+        $outletIds = $category->outlets()->pluck('outlets.id')->map(fn ($id) => (int) $id)->all();
+
+        if ($outletIds !== [] && ! in_array($outlet->id, $outletIds, true)) {
+            $category->restrictToOutlets([...$outletIds, $outlet->id]);
+        }
     }
 
     /**
@@ -190,7 +261,7 @@ class StorePresetApplier
      * @param  list<string>  $capabilities
      * @return array{categories_created: int, products_created: int, products_skipped: int}
      */
-    private function createCatalog(StoreType $type, bool $includeSampleProducts, ?array $selectedCategories, array $capabilities): array
+    private function createCatalog(StoreType $type, bool $includeSampleProducts, ?array $selectedCategories, array $capabilities, ?Outlet $outlet): array
     {
         $result = ['categories_created' => 0, 'products_created' => 0, 'products_skipped' => 0];
         $existingNames = $includeSampleProducts ? Product::query()->pluck('name')->map(fn (string $name) => mb_strtolower($name))->flip() : collect();
@@ -213,6 +284,9 @@ class StorePresetApplier
                     'is_active' => true,
                 ]);
                 $result['categories_created']++;
+                $outlet && $category->restrictToOutlets([$outlet->id]);
+            } elseif ($outlet) {
+                $this->shareWithOutlet($category, $outlet);
             }
 
             if (! $includeSampleProducts) {
@@ -245,12 +319,13 @@ class StorePresetApplier
                 }
                 $exists = Category::query()->where('name', $catTrimmed)->exists();
                 if (! $exists) {
-                    Category::query()->create([
+                    $category = Category::query()->create([
                         'name' => $catTrimmed,
                         'sort_order' => (int) Category::query()->max('sort_order') + 1,
                         'is_active' => true,
                     ]);
                     $result['categories_created']++;
+                    $outlet && $category->restrictToOutlets([$outlet->id]);
                 }
             }
         }

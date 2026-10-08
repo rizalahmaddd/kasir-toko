@@ -134,7 +134,7 @@ class PrescriptionService
     {
         $none = ['prescription' => null, 'items' => [], 'flags' => []];
 
-        if (! Features::enabled('business.prescription')) {
+        if (! Features::enabledAt('business.prescription', $outletId)) {
             return $none;
         }
 

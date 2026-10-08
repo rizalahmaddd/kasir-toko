@@ -30,6 +30,7 @@ class CategoryController extends Controller
         Gate::authorize('view-master-data');
 
         $records = Category::query()
+            ->with('outlets')
             ->withCount('products')
             ->when($request->has('is_active'), fn ($query) => $query->where('is_active', $request->boolean('is_active')))
             ->when($request->filled('search'), fn ($query) => $query->where('name', 'like', "%{$request->search}%"))
@@ -47,7 +48,7 @@ class CategoryController extends Controller
     {
         Gate::authorize('view-master-data');
 
-        return new CategoryResource($category->loadCount('products'));
+        return new CategoryResource($category->loadCount('products')->load('outlets'));
     }
 
     /**
@@ -56,7 +57,10 @@ class CategoryController extends Controller
     #[ApiResponse(CategoryResource::class, status: 201)]
     public function store(CategoryRequest $request): CategoryResource
     {
-        return new CategoryResource(Category::create($request->validated()));
+        $category = Category::create($request->safe()->except('outlet_ids'));
+        $category->restrictToOutlets(array_map('intval', $request->validated('outlet_ids', [])));
+
+        return new CategoryResource($category->load('outlets'));
     }
 
     /**
@@ -64,9 +68,13 @@ class CategoryController extends Controller
      */
     public function update(CategoryRequest $request, Category $category): CategoryResource
     {
-        $category->update($request->validated());
+        $category->update($request->safe()->except('outlet_ids'));
 
-        return new CategoryResource($category);
+        if ($request->has('outlet_ids')) {
+            $category->restrictToOutlets(array_map('intval', $request->validated('outlet_ids')));
+        }
+
+        return new CategoryResource($category->load('outlets'));
     }
 
     /**

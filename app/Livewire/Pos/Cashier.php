@@ -122,6 +122,7 @@ class Cashier extends Component
     public function categories(): Collection
     {
         return Category::query()
+            ->availableAt(app(CurrentOutlet::class)->idOrPrimary() ?? 0)
             ->where('is_active', true)
             ->whereHas('products', fn (Builder $query) => $query->where('is_active', true))
             ->orderBy('sort_order')
@@ -139,7 +140,8 @@ class Cashier extends Component
             ->withOutletData()
             ->with(self::PAYLOAD_RELATIONS)
             ->where('is_active', true)
-            ->when(Features::enabled('business.variants'), fn (Builder $query) => $query->whereNull('parent_id'))
+            ->sellableAt()
+            ->when(Features::enabledAt('business.variants'), fn (Builder $query) => $query->whereNull('parent_id'))
             ->search($this->search)
             ->when($this->categoryId, fn (Builder $query) => $query->where('category_id', $this->categoryId))
             ->orderBy('name')
@@ -158,7 +160,7 @@ class Cashier extends Component
         self::withNearExpiry($products);
         $parents = $products->filter(fn (Product $product) => $product->isVariantParent());
 
-        if ($parents->isEmpty() || ! Features::enabled('business.variants')) {
+        if ($parents->isEmpty() || ! Features::enabledAt('business.variants')) {
             return $products;
         }
 
@@ -253,10 +255,10 @@ class Cashier extends Component
             return null;
         }
 
-        $query = fn () => Product::query()->withOutletData()->with(self::PAYLOAD_RELATIONS)->where('is_active', true);
+        $query = fn () => Product::query()->withOutletData()->with(self::PAYLOAD_RELATIONS)->where('is_active', true)->sellableAt();
         $product = $query()->where('barcode', $code)->first();
 
-        if (! $product && Features::enabled('business.multi-unit') && ($unit = ProductUnit::query()->where('barcode', $code)->first())) {
+        if (! $product && Features::enabledAt('business.multi-unit') && ($unit = ProductUnit::query()->where('barcode', $code)->first())) {
             $product = $query()->whereKey($unit->product_id)->first();
 
             return $product ? [...self::productPayload(self::withNearExpiry(new Collection([$product]))->first()), 'unit_id' => $unit->id] : null;
@@ -264,10 +266,14 @@ class Cashier extends Component
 
         $product ??= $query()->where('sku', $code)->first();
 
-        if (! $product && Features::enabled('business.serial-number') && ($serial = ProductSerial::query()->available()->where('outlet_id', app(CurrentOutlet::class)->idOrPrimary())->where('serial', mb_strtoupper($code))->first())) {
+        if (! $product && Features::enabledAt('business.serial-number') && ($serial = ProductSerial::query()->available()->where('outlet_id', app(CurrentOutlet::class)->idOrPrimary())->where('serial', mb_strtoupper($code))->first())) {
             $product = $query()->whereKey($serial->product_id)->first();
 
             return $product ? [...self::productPayload(self::withNearExpiry(new Collection([$product]))->first()), 'serial_code' => $serial->serial] : null;
+        }
+
+        if (! $product && ($elsewhere = Product::query()->where('is_active', true)->where(fn (Builder $query) => $query->where('barcode', $code)->orWhere('sku', $code))->first())) {
+            return ['blocked' => "{$elsewhere->name} tidak dijual di outlet ini."];
         }
 
         return $product ? self::productPayload(self::withVariants(new Collection([$product]))->first()) : null;
@@ -289,6 +295,7 @@ class Cashier extends Component
             ->with(self::PAYLOAD_RELATIONS)
             ->whereIn('products.id', $ids)
             ->where('is_active', true)
+            ->sellableAt()
             ->get()
             ->pipe(fn (Collection $products) => self::withNearExpiry($products))
             ->mapWithKeys(fn (Product $product) => [$product->id => self::productPayload($product)])
@@ -443,7 +450,7 @@ class Cashier extends Component
 
     private function displayAvailable(): bool
     {
-        return CustomerDisplaySettings::enabled() && Features::enabled('pos.customer-display');
+        return CustomerDisplaySettings::enabled() && Features::enabledAt('pos.customer-display');
     }
 
     /**
@@ -461,20 +468,20 @@ class Cashier extends Component
             'price' => $price,
             'track' => $product->track_stock,
             'stock' => $product->track_stock ? $product->outletStock() : null,
-            'units' => Features::enabled('business.multi-unit') ? $product->units->map(fn (ProductUnit $unit) => [
+            'units' => Features::enabledAt('business.multi-unit') ? $product->units->map(fn (ProductUnit $unit) => [
                 'id' => $unit->id,
                 'name' => $unit->name,
                 'factor' => (float) $unit->factor,
                 'price' => $unit->priceFrom($price),
                 'default' => $unit->is_default_sale,
             ])->values()->all() : [],
-            'rx' => $product->requires_prescription && Features::enabled('business.prescription'),
-            'tiers' => Features::enabled('business.tiered-price') ? $product->priceTiers->map(fn ($tier) => ['min' => (float) $tier->min_quantity, 'price' => (int) $tier->price])->values()->all() : [],
-            'modifier_groups' => Features::enabled('business.modifiers') ? ModifierService::payload($product) : [],
+            'rx' => $product->requires_prescription && Features::enabledAt('business.prescription'),
+            'tiers' => Features::enabledAt('business.tiered-price') ? $product->priceTiers->map(fn ($tier) => ['min' => (float) $tier->min_quantity, 'price' => (int) $tier->price])->values()->all() : [],
+            'modifier_groups' => Features::enabledAt('business.modifiers') ? ModifierService::payload($product) : [],
             'near_expiry' => (float) ($product->getAttribute('near_expiry_quantity') ?? 0) > 0 ? (float) $product->getAttribute('near_expiry_quantity') : 0,
             'serial' => $product->tracksSerials(),
             'variant' => $product->variantLabel(),
-            'variants' => Features::enabled('business.variants') && $product->isVariantParent() && $product->relationLoaded('variants')
+            'variants' => Features::enabledAt('business.variants') && $product->isVariantParent() && $product->relationLoaded('variants')
                 ? $product->variants->map(fn (Product $child) => self::productPayload($child))->values()->all()
                 : [],
         ];
@@ -488,7 +495,7 @@ class Cashier extends Component
     #[Renderless]
     public function availableSerials(int $productId, string $term = ''): array
     {
-        if (! Features::enabled('business.serial-number')) {
+        if (! Features::enabledAt('business.serial-number')) {
             return [];
         }
 
@@ -510,7 +517,7 @@ class Cashier extends Component
     #[Renderless]
     public function orderCart(int $orderId, CustomerOrderService $orders): ?array
     {
-        if (! Features::enabled('business.pre-order') || ! auth()->user()->can('orders.manage')) {
+        if (! Features::enabledAt('business.pre-order') || ! auth()->user()->can('orders.manage')) {
             return null;
         }
 
@@ -537,7 +544,7 @@ class Cashier extends Component
     #[Renderless]
     public function searchPrescriptions(string $term = ''): array
     {
-        if (! Features::enabled('business.prescription') || ! auth()->user()->can('pharmacy.prescription.view')) {
+        if (! Features::enabledAt('business.prescription') || ! auth()->user()->can('pharmacy.prescription.view')) {
             return [];
         }
 
@@ -570,6 +577,7 @@ class Cashier extends Component
 
         return [
             'userId' => $user->id,
+            'outletId' => app(CurrentOutlet::class)->idOrPrimary(),
             'taxRate' => PosSettings::taxRate(),
             'taxLabel' => PosSettings::taxLabel(),
             'allowNegative' => PosSettings::allowNegativeStock(),
@@ -579,15 +587,15 @@ class Cashier extends Component
             'quickCash' => PosSettings::quickCash(),
             'methods' => collect(PosSettings::paymentMethods())->map(fn ($method) => ['value' => $method->value, 'label' => $method->shortLabel(), 'icon' => $method->icon()])->all(),
             'checkoutUrl' => route('pos.checkout'),
-            'multiUnit' => Features::enabled('business.multi-unit'),
-            'variants' => Features::enabled('business.variants'),
-            'serials' => Features::enabled('business.serial-number'),
-            'orderToLoad' => Features::enabled('business.pre-order') ? request()->integer('order') ?: null : null,
-            'modifiers' => Features::enabled('business.modifiers'),
-            'tieredPrice' => Features::enabled('business.tiered-price'),
+            'multiUnit' => Features::enabledAt('business.multi-unit'),
+            'variants' => Features::enabledAt('business.variants'),
+            'serials' => Features::enabledAt('business.serial-number'),
+            'orderToLoad' => Features::enabledAt('business.pre-order') ? request()->integer('order') ?: null : null,
+            'modifiers' => Features::enabledAt('business.modifiers'),
+            'tieredPrice' => Features::enabledAt('business.tiered-price'),
             'nearExpiryPercent' => PosSettings::nearExpiryDiscountPercent(),
             'orderType' => [
-                'enabled' => Features::enabled('business.order-type'),
+                'enabled' => Features::enabledAt('business.order-type'),
                 'options' => collect(OrderType::cases())->map(fn (OrderType $type) => ['value' => $type->value, 'label' => $type->shortLabel()])->all(),
             ],
             'serviceCharge' => [
@@ -595,7 +603,7 @@ class Cashier extends Component
                 'dineInOnly' => PosSettings::serviceChargeDineInOnly(),
             ],
             'prescription' => [
-                'enabled' => Features::enabled('business.prescription'),
+                'enabled' => Features::enabledAt('business.prescription'),
                 'mode' => PosSettings::prescriptionMode(),
                 'canVerify' => $user->can('pharmacy.prescription.verify'),
                 'canView' => $user->can('pharmacy.prescription.view'),

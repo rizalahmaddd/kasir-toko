@@ -400,3 +400,57 @@ test('the platform admin sets the outlet limit per plan and a per-shop override'
 
     expect($this->tenant->fresh()->maxOutlets())->toBe(9);
 });
+
+test('the multi-step wizard guides through identity, custom configuration, staff access, and creates the outlet', function () {
+    actingAsSuperAdmin();
+    $this->tenant->update(['plan' => 'pro']);
+
+    $staff = User::factory()->limitedToOutlets()->create(['name' => 'Staf Cabang']);
+    $staff->outlets()->attach($this->main->id, ['tenant_id' => $this->tenant->id]);
+
+    Livewire::test(Outlets::class)
+        ->call('openCreate')
+        ->assertSet('wizardStep', 1)
+        // Step 1 validation
+        ->call('nextStep')
+        ->assertHasErrors(['name', 'code'])
+        ->set('name', 'Cabang Sukajadi')
+        ->set('code', 'SKJ')
+        ->set('address', 'Jl. Sukajadi No. 12')
+        ->set('phone', '08123456789')
+        ->call('nextStep')
+        ->assertHasNoErrors()
+        ->assertSet('wizardStep', 2)
+        // Step 2: Custom configuration
+        ->set('configMode', 'custom')
+        ->set('inheritTax', false)
+        ->set('taxEnabled', true)
+        ->set('taxRate', '10')
+        ->set('taxLabel', 'PB1')
+        ->set('inheritService', false)
+        ->set('serviceChargeRate', '5')
+        ->set('inheritReceipt', false)
+        ->set('receiptWidth', '80')
+        ->call('nextStep')
+        ->assertHasNoErrors()
+        ->assertSet('wizardStep', 3)
+        // Step 3: Staff access
+        ->set('newOutletUserIds', [$staff->id])
+        ->call('nextStep')
+        ->assertSet('wizardStep', 4)
+        // Step 4: Summary & Save
+        ->call('save')
+        ->assertHasNoErrors();
+
+    $newOutlet = Outlet::query()->where('code', 'SKJ')->sole();
+    expect($newOutlet->name)->toBe('Cabang Sukajadi')
+        ->and($newOutlet->address)->toBe('Jl. Sukajadi No. 12')
+        ->and(OutletSettings::overrides($newOutlet->id))->toMatchArray([
+            'pos.tax_enabled' => '1',
+            'pos.tax_rate' => '10',
+            'pos.tax_label' => 'PB1',
+            'pos.service_charge_rate' => '5',
+            'pos.receipt_width' => '80',
+        ])
+        ->and($staff->outlets()->where('outlets.id', $newOutlet->id)->exists())->toBeTrue();
+});

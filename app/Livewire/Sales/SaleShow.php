@@ -104,7 +104,7 @@ class SaleShow extends Component
 
     public function canDeliver(): bool
     {
-        return ! $this->sale->isVoided() && Features::enabled('business.delivery-note') && auth()->user()->can('pos.sell');
+        return ! $this->sale->isVoided() && Features::enabledAt('business.delivery-note', $this->sale->outlet_id) && auth()->user()->can('pos.sell');
     }
 
     public function openDelivery(): void

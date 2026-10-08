@@ -153,11 +153,11 @@
         <p x-show="cart.customerOrder" x-cloak class="-mt-2 text-[11px] text-slate-400 text-right tabular-nums" x-text="`Total ${rupiah(total)} − DP ${rupiah(cart.customerOrder?.deposit || 0)}`"></p>
 
         <div class="grid grid-cols-[auto_1fr] gap-2 pt-0.5">
-            <x-secondary-button @click="openHold()" ::disabled="!cart.items.length" class="!min-h-[46px] px-4" title="Tunda transaksi">
+            <x-secondary-button size="sm" @click="openHold()" ::disabled="!cart.items.length" class="px-3" title="Tunda transaksi">
                 <i data-lucide="pause" class="w-4 h-4"></i>
                 <span>Tunda</span>
             </x-secondary-button>
-            <x-primary-button type="button" @click="openPay()" ::disabled="!cart.items.length" class="!min-h-[46px] !text-sm font-bold flex items-center justify-center gap-2">
+            <x-primary-button size="sm" type="button" @click="openPay()" ::disabled="!cart.items.length" class="font-bold flex items-center justify-center gap-2">
                 <i data-lucide="banknote" class="w-4 h-4"></i>
                 <span>Bayar</span>
                 <span class="hidden lg:inline text-[10px] font-mono opacity-75 ml-0.5">F9</span>

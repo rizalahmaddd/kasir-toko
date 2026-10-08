@@ -3,12 +3,50 @@
     use App\Support\NumberFormatter as Num;
 @endphp
 
-<div class="space-y-4 sm:space-y-6" wire:poll.30s>
+<div class="space-y-4 sm:space-y-6" wire:poll.30s
+    x-data="{
+        soundEnabled: localStorage.getItem('kds_sound') !== 'false',
+        lastPendingCount: {{ $pendingCount }},
+        toggleSound() {
+            this.soundEnabled = !this.soundEnabled;
+            localStorage.setItem('kds_sound', this.soundEnabled);
+            if (this.soundEnabled) this.playChime();
+        },
+        playChime() {
+            try {
+                const ctx = new (window.AudioContext || window.webkitAudioContext)();
+                const now = ctx.currentTime;
+                const osc = ctx.createOscillator();
+                const gain = ctx.createGain();
+                osc.connect(gain);
+                gain.connect(ctx.destination);
+                osc.frequency.setValueAtTime(587.33, now);
+                osc.frequency.setValueAtTime(880, now + 0.15);
+                gain.gain.setValueAtTime(0.2, now);
+                gain.gain.exponentialRampToValueAtTime(0.001, now + 0.6);
+                osc.start(now);
+                osc.stop(now + 0.6);
+            } catch (e) {}
+        },
+        checkNewTickets(currentCount) {
+            if (currentCount > this.lastPendingCount && this.soundEnabled) {
+                this.playChime();
+            }
+            this.lastPendingCount = currentCount;
+        }
+    }"
+    x-init="$watch('$wire.pendingCount', val => checkNewTickets(val))">
     <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <x-segmented>
-            <x-tab-button size="sm" :active="$tab !== 'done'" wire:click="$set('tab', 'pending')">Menunggu ({{ $pendingCount }})</x-tab-button>
-            <x-tab-button size="sm" :active="$tab === 'done'" wire:click="$set('tab', 'done')">Selesai hari ini</x-tab-button>
-        </x-segmented>
+        <div class="flex items-center gap-2.5 flex-wrap">
+            <x-segmented>
+                <x-tab-button size="sm" :active="$tab !== 'done'" wire:click="$set('tab', 'pending')">Menunggu ({{ $pendingCount }})</x-tab-button>
+                <x-tab-button size="sm" :active="$tab === 'done'" wire:click="$set('tab', 'done')">Selesai hari ini</x-tab-button>
+            </x-segmented>
+            <button type="button" @click="toggleSound()" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-slate-700 bg-slate-800 text-xs font-semibold text-slate-300 hover:text-white transition cursor-pointer">
+                <i :data-lucide="soundEnabled ? 'volume-2' : 'volume-x'" class="w-3.5 h-3.5 text-emerald-400"></i>
+                <span x-text="soundEnabled ? 'Suara Aktif' : 'Suara Senyap'"></span>
+            </button>
+        </div>
         <p class="text-xs text-slate-400">Pesanan baru dari kasir muncul otomatis. Terlama di kiri atas.</p>
     </div>
 
@@ -48,12 +86,12 @@
                     <ul class="flex-1 px-4 py-3 space-y-2">
                         @foreach ($ticket->items as $item)
                             <li>
-                                <p class="text-sm font-bold text-slate-100"><span class="tabular-nums text-emerald-400">{{ Num::quantity($item['quantity']) }}×</span> {{ $item['name'] }}</p>
+                                <p class="text-[15px] font-extrabold text-slate-100 leading-snug"><span class="tabular-nums text-emerald-400">{{ Num::quantity($item['quantity']) }}×</span> {{ $item['name'] }}</p>
                                 @if (! empty($item['modifiers']))
-                                    <p class="text-xs text-sky-300/90 leading-snug">{{ implode(', ', $item['modifiers']) }}</p>
+                                    <p class="text-xs sm:text-sm font-semibold text-sky-300 leading-snug mt-0.5">{{ implode(', ', $item['modifiers']) }}</p>
                                 @endif
                                 @if (! empty($item['note']))
-                                    <p class="text-xs font-semibold text-amber-300">{{ $item['note'] }}</p>
+                                    <p class="text-xs sm:text-sm font-bold text-amber-300 mt-1 flex items-center gap-1.5"><i data-lucide="message-square" class="w-3.5 h-3.5 shrink-0 text-amber-400"></i> {{ $item['note'] }}</p>
                                 @endif
                             </li>
                         @endforeach

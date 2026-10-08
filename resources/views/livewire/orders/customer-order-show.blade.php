@@ -15,10 +15,63 @@
                         </div>
                         <p class="text-xs text-slate-400 mt-1">Dicatat {{ $order->created_at->translatedFormat('d M Y · H:i') }} oleh {{ $order->creator?->name ?? '-' }}</p>
                     </div>
-                    <a href="{{ route('orders.print', $order) }}?print=1" target="_blank"
-                        class="inline-flex items-center gap-2 min-h-[44px] px-4 rounded-lg bg-slate-800 border border-slate-700 text-slate-200 hover:bg-slate-700 text-xs font-semibold">
-                        <i data-lucide="printer" class="w-4 h-4"></i> Cetak Nota
-                    </a>
+                    <x-secondary-button size="sm" :href="route('orders.print', $order).'?print=1'" target="_blank">
+                        <i data-lucide="printer" class="w-4 h-4"></i>
+                        <span>Cetak Nota</span>
+                    </x-secondary-button>
+                </div>
+
+                {{-- Status Progress Stepper --}}
+                <div class="pt-1 pb-1">
+                    @php
+                        $steps = [
+                            CustomerOrderStatus::New->value => 'Diterima',
+                            CustomerOrderStatus::InProgress->value => 'Dikerjakan',
+                            CustomerOrderStatus::Ready->value => 'Siap Diambil',
+                            CustomerOrderStatus::PickedUp->value => 'Selesai',
+                        ];
+                        $stepKeys = array_keys($steps);
+                        $currentIdx = array_search($order->status->value, $stepKeys, true);
+                        if ($currentIdx === false && $order->status === CustomerOrderStatus::Cancelled) {
+                            $currentIdx = -1;
+                        }
+                    @endphp
+                    @if ($order->status === CustomerOrderStatus::Cancelled)
+                        <div class="rounded-lg bg-rose-500/10 border border-rose-500/20 px-3 py-2 text-xs text-rose-300 flex items-center gap-2">
+                            <i data-lucide="ban" class="w-4 h-4 shrink-0 text-rose-400"></i>
+                            <span>Pesanan ini dibatalkan{{ $order->cancel_reason ? ': '.$order->cancel_reason : '.' }}</span>
+                        </div>
+                    @else
+                        <div class="grid grid-cols-4 gap-2 text-center text-xs">
+                            @foreach ($steps as $key => $label)
+                                @php
+                                    $idx = array_search($key, $stepKeys, true);
+                                    $isPassed = $currentIdx !== false && $idx <= $currentIdx;
+                                    $isCurrent = $order->status->value === $key;
+                                @endphp
+                                <div class="flex flex-col items-center">
+                                    <div @class([
+                                        'w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold transition-colors',
+                                        'bg-emerald-500 text-white ring-2 ring-emerald-500/30' => $isPassed && ! $isCurrent,
+                                        'bg-sky-500 text-white ring-2 ring-sky-500/30 ring-offset-2 ring-offset-slate-900' => $isCurrent,
+                                        'bg-slate-800 text-slate-500 border border-slate-700' => ! $isPassed,
+                                    ])>
+                                        @if ($isPassed && ! $isCurrent)
+                                            <i data-lucide="check" class="w-3.5 h-3.5"></i>
+                                        @else
+                                            {{ $idx + 1 }}
+                                        @endif
+                                    </div>
+                                    <span @class([
+                                        'text-[10px] mt-1 font-semibold leading-tight',
+                                        'text-slate-100' => $isCurrent,
+                                        'text-emerald-400' => $isPassed && ! $isCurrent,
+                                        'text-slate-500' => ! $isPassed,
+                                    ])>{{ $label }}</span>
+                                </div>
+                            @endforeach
+                        </div>
+                    @endif
                 </div>
 
                 <dl class="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-4 border-t border-slate-800 text-xs">
@@ -105,20 +158,23 @@
 
             @if ($order->isOpen())
                 @if ($canSettle)
-                    <x-primary-button class="w-full" :href="route('pos.cashier', ['order' => $order->id])">
-                        <i data-lucide="banknote" class="w-4 h-4"></i> Lunasi di Kasir
+                    <x-primary-button size="sm" class="w-full" :href="route('pos.cashier', ['order' => $order->id])">
+                        <i data-lucide="banknote" class="w-4 h-4"></i>
+                        <span>Lunasi di Kasir</span>
                     </x-primary-button>
                 @endif
-                <div class="grid grid-cols-3 gap-2">
+                <div class="grid grid-cols-3 gap-1.5">
                     @foreach ([CustomerOrderStatus::New, CustomerOrderStatus::InProgress, CustomerOrderStatus::Ready] as $option)
-                        <x-tab-button :active="$order->status === $option" wire:click="setStatus('{{ $option->value }}')" class="justify-center">{{ $option->label() }}</x-tab-button>
+                        <x-tab-button size="sm" :active="$order->status === $option" wire:click="setStatus('{{ $option->value }}')" class="justify-center text-xs py-1.5">{{ $option->label() }}</x-tab-button>
                     @endforeach
                 </div>
-                <x-secondary-button class="w-full" wire:click="openPay">
-                    <i data-lucide="hand-coins" class="w-4 h-4"></i> Terima Uang Muka
+                <x-secondary-button size="sm" class="w-full" wire:click="openPay">
+                    <i data-lucide="hand-coins" class="w-4 h-4"></i>
+                    <span>Terima Uang Muka</span>
                 </x-secondary-button>
-                <x-secondary-button tone="danger" class="w-full" @click="$dispatch('open-modal', 'order-cancel')">
-                    <i data-lucide="ban" class="w-4 h-4"></i> Batalkan Pesanan
+                <x-secondary-button size="sm" tone="danger" class="w-full" @click="$dispatch('open-modal', 'order-cancel')">
+                    <i data-lucide="ban" class="w-4 h-4"></i>
+                    <span>Batalkan Pesanan</span>
                 </x-secondary-button>
             @endif
         </div>

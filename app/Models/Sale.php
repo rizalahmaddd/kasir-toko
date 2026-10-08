@@ -170,6 +170,7 @@ class Sale extends Model
         'modifier_snapshot' => 'Pilihan tambahan sudah berubah/dihapus saat disinkron',
         'serial_unverified' => 'Nomor seri tidak ditemukan di stok saat disinkron',
         'credit_limit_exceeded' => 'Kasbon melewati batas pelanggan (dari antrean offline)',
+        'not_sold_at_outlet' => 'Produk yang tidak dijual di outlet ini terjual (dari antrean offline)',
     ];
 
     /**

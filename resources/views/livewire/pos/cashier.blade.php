@@ -198,6 +198,18 @@
                                         </div>
                                     @endif
 
+                                    {{-- Micro-badges for product capabilities --}}
+                                    <div class="absolute bottom-1.5 left-1.5 flex flex-wrap gap-1 pointer-events-none">
+                                        @if (! empty($payload['variants']))
+                                            <span class="px-1.5 py-0.5 rounded bg-sky-500/90 text-white text-[9px] font-extrabold uppercase shadow-sm">Varian</span>
+                                        @elseif (! empty($payload['modifier_groups']))
+                                            <span class="px-1.5 py-0.5 rounded bg-indigo-500/90 text-white text-[9px] font-extrabold uppercase shadow-sm">Opsi</span>
+                                        @endif
+                                        @if (! empty($payload['serial']))
+                                            <span class="px-1.5 py-0.5 rounded bg-purple-500/90 text-white text-[9px] font-extrabold uppercase shadow-sm">SN</span>
+                                        @endif
+                                    </div>
+
                                     {{-- Cart counter badge --}}
                                     <div x-show="qtyInCart({{ $product->id }}) > 0" x-cloak
                                         class="absolute top-1.5 right-1.5 min-w-[24px] h-6 px-1.5 rounded-full bg-emerald-500 text-white text-xs font-black shadow-md flex items-center justify-center tabular-nums ring-2 ring-slate-900">
@@ -209,6 +221,9 @@
                                 <span class="text-xs sm:text-[13px] font-semibold text-slate-100 group-hover:text-emerald-600 dark:group-hover:text-white leading-snug line-clamp-2 min-h-[2rem]">
                                     @if ($payload['rx'])
                                         <span class="inline-flex align-middle px-1 rounded bg-rose-500/15 text-rose-400 text-[9px] font-extrabold mr-0.5" title="Wajib resep">R</span>
+                                    @endif
+                                    @if (! empty($payload['units']))
+                                        <span class="inline-flex align-middle px-1 rounded bg-emerald-500/15 text-emerald-400 text-[9px] font-extrabold mr-0.5" title="Tersedia multi-satuan">SATUAN</span>
                                     @endif
                                     {{ $product->name }}
                                 </span>

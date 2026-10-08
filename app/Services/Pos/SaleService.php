@@ -126,7 +126,7 @@ class SaleService
         $components = Features::enabled('business.components')
             ? ProductComponent::query()->whereIn('product_id', $productIds)->get()->groupBy('product_id')
             : new Collection;
-        $modifiers = Features::enabled('business.modifiers') ? $this->modifiers->load($data['items']) : new Collection;
+        $modifiers = Features::enabledAt('business.modifiers', $outletId) ? $this->modifiers->load($data['items']) : new Collection;
         $ingredientIds = $components->flatten(1)->pluck('component_id')
             ->merge($modifiers->filter(fn (Modifier $modifier) => $modifier->usesIngredient())->pluck('product_id'))
             ->map(fn ($id) => (int) $id);
@@ -137,7 +137,7 @@ class SaleService
         $products = $locked->reject(fn (Product $product) => $product->trashed() || ! $productIds->contains($product->id));
         $stocks = $this->stock->lockStocks($lockIds, $outletId);
         $prices = ProductOutletPrice::query()->where('outlet_id', $outletId)->whereIn('product_id', $productIds)->pluck('price', 'product_id');
-        $tiers = Features::enabled('business.tiered-price')
+        $tiers = Features::enabledAt('business.tiered-price', $outletId)
             ? ProductPriceTier::query()->whereIn('product_id', $productIds)->orderBy('min_quantity')->get()->groupBy('product_id')
                 ->map(fn ($rows) => $rows->map(fn (ProductPriceTier $tier) => ['min' => (float) $tier->min_quantity, 'price' => (int) $tier->price])->values()->all())
             : new Collection;
@@ -167,7 +167,7 @@ class SaleService
                 continue;
             }
 
-            if (! $offline && $product->isVariantParent() && Features::enabled('business.variants')) {
+            if (! $offline && $product->isVariantParent() && Features::enabledAt('business.variants', $outletId)) {
                 throw new PosException("Pilih varian {$product->name} dulu (mis. ukuran atau warna).", 'variant_required', ['product_id' => $product->id]);
             }
 
@@ -190,6 +190,16 @@ class SaleService
 
         if ($unavailable !== []) {
             throw new PosException('Ada produk yang sudah dihapus atau dinonaktifkan. Produk tersebut dikeluarkan dari keranjang.', 'unavailable', ['product_ids' => array_values(array_unique($unavailable))]);
+        }
+
+        // Produk dari kategori outlet lain, atau yang butuh fitur yang mati di outlet ini. Kode `unavailable`
+        // dipakai ulang supaya kasir web & aplikasi lama langsung mengeluarkannya dari keranjang.
+        $notSoldHere = $products->keys()->diff(Product::query()->sellableAt($outletId)->whereIn('products.id', $products->keys())->pluck('products.id'))->values();
+
+        if ($notSoldHere->isNotEmpty() && ! $offline) {
+            $names = $products->only($notSoldHere->all())->pluck('name')->take(3)->implode(', ');
+
+            throw new PosException("{$names} tidak dijual di outlet ini, jadi dikeluarkan dari keranjang.", 'unavailable', ['product_ids' => $notSoldHere->all()]);
         }
 
         if ($unavailableUnits !== []) {
@@ -228,7 +238,7 @@ class SaleService
             ]);
         }
 
-        $modifierLines = Features::enabled('business.modifiers') || collect($data['items'])->contains(fn (array $item) => ! empty($item['modifiers']))
+        $modifierLines = Features::enabledAt('business.modifiers', $outletId) || collect($data['items'])->contains(fn (array $item) => ! empty($item['modifiers']))
             ? $this->modifiers->resolve($data['items'], $products, $modifiers, $offline)
             : ['lines' => [], 'flags' => []];
 
@@ -260,7 +270,7 @@ class SaleService
             }
         }
 
-        $orderType = Features::enabled('business.order-type') ? OrderType::tryFrom((string) ($data['order_type'] ?? ''))?->value : null;
+        $orderType = Features::enabledAt('business.order-type', $outletId) ? OrderType::tryFrom((string) ($data['order_type'] ?? ''))?->value : null;
         $tableLabel = $orderType !== null && filled($data['table_label'] ?? null) ? mb_substr(trim((string) $data['table_label']), 0, 30) : null;
         $taxRate = PosSettings::taxRate();
         $serviceRate = PosSettings::serviceChargeRate($orderType);
@@ -339,7 +349,7 @@ class SaleService
             'customer_order_id' => $order?->id,
         ]);
 
-        $flags = [...$prescription['flags'], ...$modifierLines['flags'], ...(($creditExceeded ?? false) ? ['credit_limit_exceeded'] : [])];
+        $flags = [...$prescription['flags'], ...$modifierLines['flags'], ...(($creditExceeded ?? false) ? ['credit_limit_exceeded'] : []), ...($notSoldHere->isNotEmpty() ? ['not_sold_at_outlet'] : [])];
 
         if ($offline && ! $outlet->isOperational()) {
             $flags[] = 'outlet_locked_sync';

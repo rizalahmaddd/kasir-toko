@@ -63,14 +63,14 @@ class ProductResource extends JsonResource
             'requires_prescription' => $this->requires_prescription,
             'track_batch' => $this->track_batch,
             'matched_unit_id' => $this->when($this->resource->getAttribute('matched_unit_id') !== null, fn () => (int) $this->resource->getAttribute('matched_unit_id')),
-            'units' => $this->units->map(fn (ProductUnit $unit) => new ProductUnitResource($unit, $this->effectivePrice()))->values()->all(),
-            'price_tiers' => Features::enabled('business.tiered-price') ? $this->priceTiers->map(fn ($tier) => ['min_quantity' => number_format((float) $tier->min_quantity, 3, '.', ''), 'price' => (int) $tier->price])->values()->all() : [],
-            'modifier_groups' => Features::enabled('business.modifiers') ? ModifierService::payload($this->resource) : [],
-            'modifier_group_ids' => Features::enabled('business.modifiers') ? $this->modifierGroups->pluck('id')->values()->all() : [],
+            'units' => ! $request->routeIs('api.v1.pos.*') || Features::enabledAt('business.multi-unit') ? $this->units->map(fn (ProductUnit $unit) => new ProductUnitResource($unit, $this->effectivePrice()))->values()->all() : [],
+            'price_tiers' => $this->featureOn($request, 'business.tiered-price') ? $this->priceTiers->map(fn ($tier) => ['min_quantity' => number_format((float) $tier->min_quantity, 3, '.', ''), 'price' => (int) $tier->price])->values()->all() : [],
+            'modifier_groups' => $this->featureOn($request, 'business.modifiers') ? ModifierService::payload($this->resource) : [],
+            'modifier_group_ids' => $this->featureOn($request, 'business.modifiers') ? $this->modifierGroups->pluck('id')->values()->all() : [],
             'parent_id' => $this->parent_id,
             'variant_label' => $this->variantLabel(),
-            'variant_options' => Features::enabled('business.variants') ? ($this->variant_options ?: []) : [],
-            'variants' => Features::enabled('business.variants') && $this->isVariantParent() && $this->relationLoaded('variants')
+            'variant_options' => $this->featureOn($request, 'business.variants') ? ($this->variant_options ?: []) : [],
+            'variants' => $this->featureOn($request, 'business.variants') && $this->isVariantParent() && $this->relationLoaded('variants')
                 ? $this->variants->map(fn (Product $child) => [
                     'id' => $child->id,
                     'name' => $child->name,
@@ -87,7 +87,7 @@ class ProductResource extends JsonResource
             'near_expiry_quantity' => $this->when($this->resource->getAttribute('near_expiry_quantity') !== null, fn () => number_format((float) $this->resource->getAttribute('near_expiry_quantity'), 3, '.', '')),
             'warranty_days' => $this->warranty_days,
             'matched_serial' => $this->when($this->resource->getAttribute('matched_serial') !== null, fn () => (string) $this->resource->getAttribute('matched_serial')),
-            'components' => Features::enabled('business.components') ? $this->components->map(fn ($component) => [
+            'components' => $this->featureOn($request, 'business.components') ? $this->components->map(fn ($component) => [
                 'component_id' => (int) $component->component_id,
                 'name' => $component->component?->name,
                 'unit' => $component->component?->unit,
@@ -95,5 +95,14 @@ class ProductResource extends JsonResource
             ])->values()->all() : [],
             'outlet_prices' => $this->whenLoaded('outletPrices', fn () => $this->outletPrices->map(fn ($row) => ['outlet_id' => (int) $row->outlet_id, 'price' => (int) $row->price])->values()->all()),
         ];
+    }
+
+    /**
+     * Di endpoint kasir sakelar dibaca per outlet aktif; di master data tetap level toko supaya form
+     * tidak kehilangan field yang dipakai outlet lain.
+     */
+    private function featureOn(Request $request, string $key): bool
+    {
+        return $request->routeIs('api.v1.pos.*') ? Features::enabledAt($key) : Features::enabled($key);
     }
 }

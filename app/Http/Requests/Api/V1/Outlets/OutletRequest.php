@@ -2,9 +2,12 @@
 
 namespace App\Http\Requests\Api\V1\Outlets;
 
+use App\Enums\StoreType;
 use App\Services\OutletService;
+use App\Support\Features;
 use App\Support\TenantRule;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Rule;
 
 class OutletRequest extends FormRequest
 {
@@ -21,7 +24,7 @@ class OutletRequest extends FormRequest
     }
 
     /**
-     * `copy_from_outlet_id` hanya dibaca saat membuat outlet.
+     * `copy_from_outlet_id`, `include_sample_products`, dan `capabilities` hanya dibaca saat membuat outlet.
      *
      * @return array<string, mixed>
      */
@@ -30,6 +33,10 @@ class OutletRequest extends FormRequest
         return [
             ...OutletService::rules($this->route('outlet')),
             'copy_from_outlet_id' => ['nullable', 'integer', TenantRule::exists('outlets', 'id')],
+            'store_type' => ['nullable', Rule::enum(StoreType::class)],
+            'include_sample_products' => ['sometimes', 'boolean'],
+            'capabilities' => ['sometimes', 'nullable', 'array'],
+            'capabilities.*' => [Rule::in(Features::optInFeatures())],
         ];
     }
 
