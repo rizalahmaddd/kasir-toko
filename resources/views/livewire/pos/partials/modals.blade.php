@@ -325,6 +325,80 @@
     </div>
 </x-modal>
 
+{{-- Kotak masuk pesanan QR --}}
+<x-modal name="pos-self-orders" max-width="2xl">
+    <div class="p-5 sm:p-6 space-y-4">
+        <x-modal-header title="Pesanan QR" icon="qr-code" closeable>
+            Pesanan yang dikirim pelanggan dari QR meja atau kasir di outlet ini.
+        </x-modal-header>
+
+        <p x-show="selfOrdersLoading" class="text-xs text-slate-400">Memuat pesanan…</p>
+
+        <template x-if="!selfOrdersLoading && !selfOrders.length">
+            <x-empty-state icon="qr-code" title="Belum ada pesanan QR yang terbuka" description="Pesanan baru muncul di sini begitu pelanggan mengirimnya." />
+        </template>
+
+        <ul class="space-y-3 max-h-[65vh] overflow-y-auto custom-scrollbar" x-show="selfOrders.length">
+            <template x-for="order in selfOrders" :key="order.id">
+                <li class="rounded-xl border border-slate-800 bg-slate-950/40 p-3.5 space-y-3">
+                    <div class="flex items-start justify-between gap-3">
+                        <div class="min-w-0">
+                            <p class="text-sm font-bold text-slate-100 truncate" x-text="`${order.label} · ${order.customer}`"></p>
+                            <p class="text-[11px] text-slate-400" x-text="`${order.number} · ${order.created}${order.phone ? ' · ' + order.phone : ''}`"></p>
+                        </div>
+                        <p class="shrink-0 text-sm font-bold text-slate-100 tabular-nums" x-text="rupiah(order.total)"></p>
+                    </div>
+
+                    <div class="flex flex-wrap gap-1.5">
+                        <span class="px-1.5 py-0.5 rounded border text-[10px] font-bold uppercase"
+                            :class="{ 'bg-amber-500/10 text-amber-400 border-amber-500/30': order.status === 'pending', 'bg-sky-500/10 text-sky-400 border-sky-500/30': order.status === 'in_kitchen', 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30': order.status === 'ready' }"
+                            x-text="order.status_label"></span>
+                        <span class="px-1.5 py-0.5 rounded border text-[10px] font-bold uppercase"
+                            :class="order.payment_status === 'rejected' ? 'bg-rose-500/10 text-rose-400 border-rose-500/30' : (order.payment_status === 'pending_verification' ? 'bg-amber-500/10 text-amber-400 border-amber-500/30' : 'bg-slate-800 text-slate-400 border-slate-700')"
+                            x-text="(order.payment_method === 'qris' ? 'QRIS · ' : 'Kasir · ') + order.payment_label"></span>
+                    </div>
+
+                    <ul class="text-xs text-slate-300 space-y-0.5">
+                        <template x-for="(item, index) in order.items" :key="index">
+                            <li>
+                                <span x-text="`${quantity(item.quantity)}× ${item.name}`"></span>
+                                <span x-show="item.modifiers" class="text-slate-400" x-text="` (${item.modifiers})`"></span>
+                                <span x-show="item.note" class="text-slate-400" x-text="` · ${item.note}`"></span>
+                            </li>
+                        </template>
+                    </ul>
+                    <p x-show="order.notes" class="text-xs text-slate-400" x-text="`Catatan: ${order.notes}`"></p>
+
+                    <p x-show="order.action === 'verify'" class="text-[11px] text-amber-400">Periksa mutasi QRIS sebesar <span class="font-bold" x-text="rupiah(order.total)"></span> sebelum memverifikasi.</p>
+
+                    <p x-show="order.held_order_id" class="text-[11px] text-slate-400">Sudah masuk open bill <span class="font-semibold text-slate-200" x-text="order.label"></span>. Saat pelanggan mau bayar, buka tagihannya lalu tekan Bayar.</p>
+
+                    <template x-if="selfOrderCancel === order.id">
+                        <div class="rounded-lg border border-rose-900/30 bg-rose-950/20 p-3 space-y-2">
+                            <p class="text-xs text-rose-300">Batalkan pesanan ini? Tiket dapur yang belum dikerjakan ikut ditarik dan pelanggan diberi tahu.</p>
+                            <div class="flex flex-wrap gap-2">
+                                <x-secondary-button size="sm" type="button" @click="selfOrderCancel = null">Tidak Jadi</x-secondary-button>
+                                <x-danger-button size="sm" type="button" @click="selfOrderAct(order, 'cancel')" x-bind:disabled="selfOrderBusy !== null">Ya, Batalkan Pesanan</x-danger-button>
+                            </div>
+                        </div>
+                    </template>
+
+                    <div class="flex flex-wrap gap-2" x-show="selfOrderCancel !== order.id">
+                        <x-primary-button size="sm" type="button" x-show="order.action === 'accept'" @click="selfOrderAct(order, 'accept')" x-bind:disabled="selfOrderBusy !== null">Terima ke Open Bill</x-primary-button>
+                        <x-primary-button size="sm" type="button" x-show="order.action === 'pay'" @click="processSelfOrder(order)" x-bind:disabled="selfOrderBusy !== null">Proses Bayar</x-primary-button>
+                        <x-primary-button size="sm" type="button" x-show="order.action === 'verify'" @click="selfOrderAct(order, 'verify')" x-bind:disabled="selfOrderBusy !== null">Verifikasi Lunas</x-primary-button>
+                        <x-secondary-button size="sm" type="button" x-show="order.action === 'verify'" @click="selfOrderAct(order, 'reject_payment')" x-bind:disabled="selfOrderBusy !== null">Uang Tidak Masuk</x-secondary-button>
+                        <x-primary-button size="sm" type="button" x-show="order.action === 'decide'" @click="selfOrderAct(order, 'bill')" x-bind:disabled="selfOrderBusy !== null">Tagih di Kasir</x-primary-button>
+                        <x-secondary-button size="sm" type="button" x-show="order.held_order_id" @click="openSelfOrderBill(order)" x-bind:disabled="selfOrderBusy !== null">Buka Tagihan untuk Bayar</x-secondary-button>
+                        <x-primary-button size="sm" type="button" x-show="order.status === 'ready'" @click="selfOrderAct(order, 'served')" x-bind:disabled="selfOrderBusy !== null" x-text="order.label.startsWith('Meja') ? 'Sudah Diantar' : 'Sudah Diambil'"></x-primary-button>
+                        <x-text-button tone="rose" size="sm" x-show="order.payment_status !== 'paid'" @click="selfOrderCancel = order.id" x-text="order.status === 'pending' ? 'Tolak' : 'Batalkan'"></x-text-button>
+                    </div>
+                </li>
+            </template>
+        </ul>
+    </div>
+</x-modal>
+
 {{-- Kosongkan keranjang --}}
 <x-modal name="pos-clear" max-width="sm">
     <div class="p-5 sm:p-6 space-y-5">
