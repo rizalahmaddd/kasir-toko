@@ -216,7 +216,9 @@ class SelfOrderService
             throw new PosException(SelfOrderGate::message($reason), 'closed');
         }
 
-        $this->ensureWithinQuota($outlet, $table, $deviceId);
+        if ($quotaMessage = $this->quotaMessage($outlet, $table, $deviceId)) {
+            throw new PosException($quotaMessage, 'quota');
+        }
 
         $orderType = $table ? OrderType::DineIn->value : OrderType::TakeAway->value;
         $quote = $this->quote($data['items'], $orderType, $outlet->id);
@@ -279,6 +281,28 @@ class SelfOrderService
         SelfOrderChanged::dispatch($order, true);
 
         return $order;
+    }
+
+    /**
+     * Alasan pesanan baru belum bisa diterima karena kuota pesanan menunggu sudah penuh, atau null bila masih ada ruang.
+     */
+    public function quotaMessage(Outlet $outlet, ?DiningTable $table, ?string $deviceId): ?string
+    {
+        $pending = fn () => SelfOrder::query()->where('outlet_id', $outlet->id)->where('status', SelfOrder::STATUS_PENDING);
+
+        if ($pending()->count() >= self::MAX_PENDING_PER_OUTLET) {
+            return 'Kasir sedang menangani banyak pesanan. Coba lagi beberapa menit lagi atau pesan langsung ke kasir.';
+        }
+
+        if ($table && $pending()->where('dining_table_id', $table->id)->count() >= self::MAX_PENDING_PER_TABLE) {
+            return 'Meja ini masih punya pesanan yang menunggu konfirmasi kasir. Tunggu sebentar atau panggil pelayan.';
+        }
+
+        if ($deviceId !== null && $pending()->where('device_id', $deviceId)->count() >= self::MAX_PENDING_PER_DEVICE) {
+            return 'Pesanan Anda sebelumnya masih menunggu konfirmasi kasir. Tunggu sampai diproses sebelum memesan lagi.';
+        }
+
+        return null;
     }
 
     /**
@@ -779,26 +803,6 @@ class SelfOrderService
             $name = $exception->context['product_name'] ?? 'salah satu menu';
 
             throw new PosException("Maaf, {$name} baru saja habis.", 'insufficient_stock', $exception->context);
-        }
-    }
-
-    /**
-     * @throws PosException
-     */
-    private function ensureWithinQuota(Outlet $outlet, ?DiningTable $table, ?string $deviceId): void
-    {
-        $pending = fn () => SelfOrder::query()->where('outlet_id', $outlet->id)->where('status', SelfOrder::STATUS_PENDING);
-
-        if ($pending()->count() >= self::MAX_PENDING_PER_OUTLET) {
-            throw new PosException('Kasir sedang menangani banyak pesanan. Coba lagi beberapa menit lagi atau pesan langsung ke kasir.', 'quota');
-        }
-
-        if ($table && $pending()->where('dining_table_id', $table->id)->count() >= self::MAX_PENDING_PER_TABLE) {
-            throw new PosException('Meja ini masih punya pesanan yang menunggu konfirmasi kasir. Tunggu sebentar atau panggil pelayan.', 'quota');
-        }
-
-        if ($deviceId !== null && $pending()->where('device_id', $deviceId)->count() >= self::MAX_PENDING_PER_DEVICE) {
-            throw new PosException('Pesanan Anda sebelumnya masih menunggu konfirmasi kasir. Tunggu sampai diproses sebelum memesan lagi.', 'quota');
         }
     }
 

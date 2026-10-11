@@ -9,6 +9,17 @@
 import './echo';
 import { calculate, nearExpiryDiscount, tierPrice } from './cart-math';
 
+try {
+    const storedTheme = localStorage.getItem('theme');
+    if (storedTheme === 'light' || storedTheme === 'dark') {
+        document.documentElement.classList.remove('light', 'dark');
+        document.documentElement.classList.add(storedTheme);
+    } else if (window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches) {
+        document.documentElement.classList.remove('light', 'dark');
+        document.documentElement.classList.add('dark');
+    }
+} catch (e) {}
+
 const rupiahFormat = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 });
 const rupiah = (value) => `Rp${rupiahFormat.format(Math.round(Number(value) || 0))}`;
 
@@ -75,6 +86,8 @@ function selfOrderMenu(config) {
         loadError: false,
         open: config.open,
         closedMessage: config.closedMessage,
+        quotaMessage: null,
+        quotaTimer: null,
         categories: [],
         products: [],
         search: '',
@@ -104,8 +117,8 @@ function selfOrderMenu(config) {
             writeStorage(`${config.storageKey}:cart`, { uuid: this.cart.uuid, items: this.cart.items, form: { name: this.form.name, phone: this.form.phone, method: this.form.method } });
         },
 
-        async loadMenu() {
-            this.loading = true;
+        async loadMenu(silent = false) {
+            this.loading = !silent;
             this.loadError = false;
             try {
                 const response = await fetch(config.menuUrl, { cache: 'no-store', headers: { Accept: 'application/json' } });
@@ -117,11 +130,23 @@ function selfOrderMenu(config) {
                 this.products = data.products;
                 this.open = data.open;
                 this.closedMessage = data.closed_message;
+                this.quotaMessage = data.quota_message || null;
+                this.watchQuota();
                 this.reconcileCart();
             } catch {
-                this.loadError = true;
+                this.loadError = !silent;
             } finally {
                 this.loading = false;
+            }
+        },
+
+        // Selama kuota penuh, cek ulang berkala supaya tombol kirim aktif lagi begitu kasir memproses pesanan.
+        watchQuota() {
+            if (this.quotaMessage && this.quotaTimer === null) {
+                this.quotaTimer = setInterval(() => document.hidden || this.loadMenu(true), 15000);
+            } else if (!this.quotaMessage && this.quotaTimer !== null) {
+                clearInterval(this.quotaTimer);
+                this.quotaTimer = null;
             }
         },
 
@@ -445,6 +470,13 @@ function selfOrderMenu(config) {
 
             if (data?.reason === 'device') {
                 this.error = 'Halaman perlu dimuat ulang sebelum memesan. Keranjang Anda tetap tersimpan.';
+                return;
+            }
+
+            if (data?.reason === 'quota') {
+                this.error = '';
+                this.quotaMessage = data.message;
+                this.watchQuota();
                 return;
             }
 

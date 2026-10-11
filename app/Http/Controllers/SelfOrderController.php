@@ -56,6 +56,7 @@ class SelfOrderController extends Controller
         return response()->json([
             'open' => SelfOrderGate::closedReason($outlet->id) === null,
             'closed_message' => SelfOrderGate::message(SelfOrderGate::closedReason($outlet->id)),
+            'quota_message' => $this->selfOrders->quotaMessage($outlet, $request->attributes->get(IdentifySelfOrderContext::TABLE), $this->deviceId($request)),
             'categories' => Category::query()->whereIn('id', $categoryIds)->orderBy('sort_order')->orderBy('name')->get(['id', 'name'])
                 ->map(fn (Category $category) => ['id' => $category->id, 'name' => $category->name])->all(),
             'products' => $products->map(fn (Product $product) => $this->productPayload($product, $outlet->id))->all(),

@@ -219,6 +219,21 @@ test('pending orders are capped per table and per device, not per IP', function 
     customerOrders($other->token, $line, device: 'phone-3')->assertCreated();
 });
 
+test('the menu tells a device its pending quota is full before it fills a cart', function () {
+    $line = [['product_id' => $this->latte->id, 'quantity' => 1]];
+    $menu = fn (string $device) => $this->withCredentials()->withCookie('so_device', str_pad($device, 40, 'x'))->getJson(route('self-order.menu', $this->table->token));
+
+    customerOrders($this->table->token, $line, device: 'phone-1')->assertCreated();
+    $menu('phone-1')->assertOk()->assertJsonPath('quota_message', null);
+
+    customerOrders($this->table->token, $line, device: 'phone-1')->assertCreated();
+    $menu('phone-1')->assertJsonPath('quota_message', 'Pesanan Anda sebelumnya masih menunggu konfirmasi kasir. Tunggu sampai diproses sebelum memesan lagi.');
+    $menu('phone-2')->assertJsonPath('quota_message', null);
+
+    app(SelfOrderService::class)->accept(SelfOrder::query()->oldest('id')->first(), $this->cashier);
+    $menu('phone-1')->assertJsonPath('quota_message', null);
+});
+
 test('an order without the device cookie from the menu page is refused, and an outlet flood is capped', function () {
     customerOrders($this->table->token, [['product_id' => $this->latte->id, 'quantity' => 1]], device: null)
         ->assertStatus(422)
