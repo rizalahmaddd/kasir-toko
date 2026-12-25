@@ -96,6 +96,11 @@ class SocialAuthService
                 throw ValidationException::withMessages(['id_token' => 'Email Google belum diverifikasi.']);
             }
 
+            $clientId = config('services.google.client_id');
+            if (! empty($clientId) && (string) ($payload['aud'] ?? '') !== (string) $clientId) {
+                throw ValidationException::withMessages(['id_token' => 'Token Google tidak ditujukan untuk aplikasi ini.']);
+            }
+
             return [
                 'sub' => (string) $sub,
                 'email' => strtolower(trim((string) $email)),
@@ -143,6 +148,15 @@ class SocialAuthService
             $sub = $payload['sub'] ?? null;
             if (! $sub) {
                 throw new \RuntimeException('Token Apple tidak memuat sub/identitas.');
+            }
+
+            $allowedAudiences = array_values(array_filter([
+                config('services.apple.bundle_id'),
+                config('services.apple.client_id'),
+            ]));
+            $tokenAudiences = array_map('strval', (array) ($payload['aud'] ?? []));
+            if ($allowedAudiences !== [] && array_intersect($tokenAudiences, $allowedAudiences) === []) {
+                throw new \RuntimeException('Audience token Apple tidak cocok dengan aplikasi ini.');
             }
 
             $email = isset($payload['email']) ? strtolower(trim((string) $payload['email'])) : null;
