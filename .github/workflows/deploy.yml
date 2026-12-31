@@ -1,106 +1,93 @@
-name: 🚀 Deploy to Production
+name: Deploy to Production
 
-# Manual by default so a fresh repository created from the template never deploys by accident.
-# Set the repository variable DEPLOY_PATH (and optionally PHP_BIN), then add a `push` trigger
-# for `main` once the self-hosted runner is ready.
+# Builds the image on GitHub, then asks Dokploy to pull it. Run it by hand from the Actions tab.
+# Needs the variables SITE_URL and VITE_REVERB_APP_KEY, and the secret DOKPLOY_DEPLOY_URL.
 on:
   workflow_dispatch:
-    inputs:
-      fresh_seed:
-        description: 'Jalankan migrate:fresh --seed (HAPUS & isi ulang database)'
-        required: false
-        type: boolean
-        default: false
 
 concurrency:
   group: production-deploy
   cancel-in-progress: false
 
+permissions:
+  contents: read
+  packages: write
+
 env:
-  DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
-  PHP_BIN: ${{ vars.PHP_BIN || '/usr/bin/php' }}
+  IMAGE: ghcr.io/${{ github.repository }}
 
 jobs:
-  deploy:
-    name: Deploy ${{ github.event.repository.name }}
-    runs-on: self-hosted
-    environment: production
-    timeout-minutes: 15
-
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
-      - name: 🧭 Check deploy target
+      - uses: actions/checkout@v7
+
+      - uses: docker/setup-buildx-action@v4
+
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Reverb host
+        id: reverb
+        run: echo "host=${SITE_URL#https://}" >> "$GITHUB_OUTPUT"
+        env:
+          SITE_URL: ${{ vars.SITE_URL }}
+
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          push: true
+          provenance: false
+          tags: ${{ env.IMAGE }}:${{ github.sha }}
+          build-args: |
+            REVISION=${{ github.sha }}
+            VITE_REVERB_APP_KEY=${{ vars.VITE_REVERB_APP_KEY }}
+            VITE_REVERB_HOST=${{ steps.reverb.outputs.host }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  # Other branches only get a build, so an image can be checked before it is merged.
+  deploy:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      DEPLOY_URL: ${{ secrets.DOKPLOY_DEPLOY_URL }}
+      SITE_URL: ${{ vars.SITE_URL }}
+    steps:
+      - name: Check deploy settings
         run: |
-          if [ -z "${{ env.DEPLOY_PATH }}" ]; then
-            echo "Set the DEPLOY_PATH repository variable first."
+          if [ -z "$DEPLOY_URL" ]; then
+            echo "::error::DOKPLOY_DEPLOY_URL is not set, so this app is not ready to be deployed from GitHub yet."
             exit 1
           fi
 
-      - name: 📥 Checkout repository
-        uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
 
-      - name: 🔒 Enable maintenance mode
-        run: ${{ env.PHP_BIN }} ${{ env.DEPLOY_PATH }}/artisan down --retry=10 --refresh=15 || true
+      - uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
 
-      - name: 📦 Sync source code to deployment directory
+      - name: Point the production tag at this build
+        run: docker buildx imagetools create -t "$IMAGE:production" "$IMAGE:$GITHUB_SHA"
+
+      - name: Tell Dokploy to deploy
         run: |
-          rsync -rl --delete \
-            --exclude='.env' \
-            --exclude='storage/' \
-            --exclude='.git/' \
-            --exclude='node_modules/' \
-            --exclude='vendor/' \
-            --exclude='public/build/' \
-            --exclude='*.user.ini' \
-            --exclude='.user.ini' \
-            --exclude='__MACOSX/' \
-            --exclude='__MACOSX' \
-            --exclude='tests/' \
-            --exclude='phpunit.xml' \
-            --exclude='*.md' \
-            --exclude='*.zip' \
-            ${{ github.workspace }}/ ${{ env.DEPLOY_PATH }}/
+          curl -fsS --retry 3 -o /dev/null -X POST -H 'content-type: application/json' -d '{}' "$DEPLOY_URL"
 
-
-      - name: 🧩 Install Composer dependencies
-        working-directory: ${{ env.DEPLOY_PATH }}
-        run: composer install --no-dev --optimize-autoloader --no-interaction --prefer-dist
-
-      - name: 🎨 Install Node dependencies & build assets
-        working-directory: ${{ env.DEPLOY_PATH }}
+      - name: Wait for the new version
         run: |
-          npm ci --prefer-offline
-          npm run build
-
-      - name: 🗄️ Run database migrations
-        run: |
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ] && [ "${{ inputs.fresh_seed }}" = "true" ]; then
-            echo "⚠️ Menjalankan php artisan migrate:fresh --seed --force..."
-            ${{ env.PHP_BIN }} ${{ env.DEPLOY_PATH }}/artisan migrate:fresh --seed --force
-          else
-            echo "ℹ️ Menjalankan php artisan migrate --force..."
-            ${{ env.PHP_BIN }} ${{ env.DEPLOY_PATH }}/artisan migrate --force
-          fi
-
-      - name: ⚡ Optimize Laravel
-        run: |
-          ${{ env.PHP_BIN }} ${{ env.DEPLOY_PATH }}/artisan optimize:clear
-          ${{ env.PHP_BIN }} ${{ env.DEPLOY_PATH }}/artisan optimize
-
-      - name: 🔄 Restart queue workers
-        run: ${{ env.PHP_BIN }} ${{ env.DEPLOY_PATH }}/artisan queue:restart
-
-      - name: ✅ Disable maintenance mode
-        run: ${{ env.PHP_BIN }} ${{ env.DEPLOY_PATH }}/artisan up
-
-      - name: 📋 Deployment summary
-        if: success()
-        run: |
-          echo "✅ Deploy berhasil!"
-          echo "🕐 Waktu   : $(date '+%Y-%m-%d %H:%M:%S WIB')"
-          echo "📝 Commit  : ${{ github.sha }}"
-          echo "💬 Message : ${{ github.event.head_commit.message }}"
-          echo "👤 By      : ${{ github.actor }}"
-
-      - name: 🚨 Rollback — artisan up on failure
-        if: failure()
-        run: ${{ env.PHP_BIN }} ${{ env.DEPLOY_PATH }}/artisan up || true
+          for _ in $(seq 40); do
+            [ "$(curl -fsS -m 10 "$SITE_URL/revision.txt?$RANDOM" || true)" = "$GITHUB_SHA" ] && break
+            sleep 5
+          done
+          [ "$(curl -fsS -m 10 "$SITE_URL/revision.txt?$RANDOM")" = "$GITHUB_SHA" ]
+          curl -fsS -m 20 -o /dev/null "$SITE_URL/login"
+          echo "$SITE_URL now runs $GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
